@@ -1,0 +1,2319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>失序童话地图</title>
+<style>
+  /* ============ 基础与配色 ============ */
+  :root{
+    --pink-soft:#FFD6E8;
+    --pink:#FFB6D9;
+    --pink-deep:#E85A9C;
+    --pink-dark:#B83A78;
+    --ink:#1a1a1a;
+    --ink-soft:#2a2a2a;
+    --paper:#fbf7f4;
+    --paper-dim:#f0e8e2;
+    --shadow:0 8px 32px rgba(0,0,0,.45);
+    --serif:'Noto Serif SC','Songti SC','SimSun',Georgia,serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--ink);font-family:var(--serif);color:var(--paper);user-select:none}
+  a{color:inherit;text-decoration:none}
+  button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+
+  /* ============ 菱形花纹背景层 ============ */
+  .rhombus-bg{
+    position:absolute;inset:0;pointer-events:none;z-index:1;opacity:.5;
+    background-image:
+      repeating-linear-gradient(45deg, transparent 0 18px, rgba(255,182,217,.06) 18px 20px),
+      repeating-linear-gradient(-45deg, transparent 0 18px, rgba(255,255,255,.04) 18px 20px);
+  }
+  .rhombus-deco{
+    position:absolute;inset:0;pointer-events:none;z-index:2;opacity:.35;
+    background:
+      radial-gradient(circle at 20% 30%, rgba(255,182,217,.15) 0 2px, transparent 3px) 0 0/60px 60px,
+      radial-gradient(circle at 70% 60%, rgba(255,255,255,.12) 0 2px, transparent 3px) 0 0/60px 60px;
+  }
+
+  /* ============ 舞台 ============ */
+  #stage{position:fixed;inset:0;overflow:hidden}
+  .map-layer{position:absolute;inset:0;background-size:cover;background-position:center;transition:opacity .6s ease, transform .6s ease;opacity:0;transform:scale(1.05);pointer-events:none}
+  .map-layer.active{opacity:1;transform:scale(1);pointer-events:auto}
+  .map-layer::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.18);pointer-events:none}
+
+  /* ============ 顶栏 ============ */
+  .topbar{position:fixed;top:0;left:0;right:0;z-index:60;display:flex;align-items:center;justify-content:space-between;padding:20px 32px;
+    background:linear-gradient(180deg,rgba(0,0,0,.55),rgba(0,0,0,0));pointer-events:none}
+  .topbar *{pointer-events:auto}
+  .brand{display:flex;flex-direction:column;gap:2px}
+  .brand .title{font-size:24px;letter-spacing:6px;color:var(--pink-soft);text-shadow:0 2px 10px rgba(0,0,0,.6)}
+  .brand .sub{font-size:11px;letter-spacing:4px;color:rgba(255,255,255,.55)}
+  .crumb{font-size:13px;letter-spacing:3px;color:rgba(255,255,255,.7);background:rgba(0,0,0,.4);padding:8px 16px;border:1px solid rgba(255,182,217,.3);backdrop-filter:blur(6px)}
+  .crumb .sep{margin:0 8px;color:var(--pink)}
+  .crumb .cur{color:var(--pink)}
+
+  /* 返回总图按钮：融入顶栏，与 brand 切换显示 */
+  .back-btn{
+    position:relative;top:auto;left:auto;z-index:70;display:none;align-items:center;gap:8px;
+    padding:8px 14px;background:rgba(0,0,0,.5);border:1px solid var(--pink);color:var(--pink-soft);
+    letter-spacing:3px;font-size:13px;backdrop-filter:blur(8px);transition:.3s;
+    flex:none;
+  }
+  .back-btn:hover{background:var(--pink-deep);color:#fff}
+  .back-btn.show{display:flex}
+  /* 子图模式下隐藏 brand，让位给返回按钮 */
+  body.in-region .brand{display:none}
+
+  /* ============ 热区标记 ============ */
+  .hotspot{position:absolute;transform:translate(-50%,-50%);z-index:40;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px}
+  .hotspot .diamond{
+    position:relative;
+    width:28px;height:28px;
+    transform:rotate(45deg);
+    background:linear-gradient(135deg,#fff 0%,var(--pink-soft) 30%,var(--pink) 65%,var(--pink-deep) 100%);
+    border:2px solid #fff;
+    box-shadow:
+      0 0 0 4px rgba(255,182,217,.28),
+      0 0 18px rgba(255,182,217,.7),
+      inset 0 0 6px rgba(255,255,255,.55);
+    transition:transform .3s, box-shadow .3s;
+  }
+  /* 内嵌小菱形：呼吸闪烁 */
+  .hotspot .diamond::before{
+    content:"";
+    position:absolute;
+    inset:25%;
+    border:1px solid rgba(255,255,255,.9);
+    background:linear-gradient(135deg,rgba(184,58,120,.85),rgba(232,90,156,.55));
+    animation:pulse 2.4s ease-in-out infinite;
+  }
+  /* 中心水晶核心：常亮白点 */
+  .hotspot .diamond::after{
+    content:"";
+    position:absolute;
+    top:50%;left:50%;
+    width:4px;height:4px;
+    background:#fff;
+    border-radius:50%;
+    transform:translate(-50%,-50%);
+    box-shadow:0 0 5px #fff,0 0 9px rgba(255,255,255,.85);
+  }
+  .hotspot .label{font-size:13px;letter-spacing:3px;color:#fff;text-shadow:0 2px 6px #000,0 0 12px rgba(0,0,0,.8);
+    white-space:nowrap;background:rgba(0,0,0,.5);padding:4px 10px;border:1px solid rgba(255,182,217,.4)}
+  .hotspot:hover .diamond{
+    transform:rotate(45deg) scale(1.35);
+    box-shadow:
+      0 0 0 6px rgba(255,94,156,.4),
+      0 0 30px var(--pink-deep),
+      inset 0 0 8px rgba(255,255,255,.7);
+  }
+  .hotspot:hover .diamond::before{background:linear-gradient(135deg,#fff,var(--pink-soft))}
+  .hotspot:hover .label{background:var(--pink-deep);border-color:#fff}
+  @keyframes pulse{
+    0%,100%{opacity:.85;transform:scale(1)}
+    50%{opacity:1;transform:scale(.85)}
+  }
+
+  /* ============ 区域简介弹窗 ============ */
+  .modal-mask{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.4);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:40px}
+  .modal-mask.show{display:flex;animation:fadein .3s}
+  .modal{width:min(520px,92vw);background:linear-gradient(160deg,#fff,#fce4ef);color:var(--ink);
+    padding:32px 36px;position:relative;box-shadow:var(--shadow);border:1px solid var(--pink);
+    animation:modalin .4s cubic-bezier(.2,.9,.3,1.2)}
+  .modal::before,.modal::after{content:"";position:absolute;width:14px;height:14px;background:var(--pink-deep);transform:rotate(45deg)}
+  .modal::before{top:-7px;left:-7px}
+  .modal::after{bottom:-7px;right:-7px}
+  .modal .m-title{font-size:26px;letter-spacing:6px;color:var(--pink-dark);border-bottom:1px solid var(--pink);padding-bottom:12px;margin-bottom:14px}
+  .modal .m-tag{font-size:12px;letter-spacing:3px;color:#888;margin-bottom:14px}
+  .modal .m-desc{font-size:14px;line-height:1.9;color:#444;letter-spacing:1px;margin-bottom:24px}
+  .modal .m-actions{display:flex;gap:12px;justify-content:flex-end}
+  .btn{padding:10px 22px;font-size:13px;letter-spacing:3px;border:1px solid var(--pink-deep);transition:.25s}
+  .btn-ghost{background:transparent;color:var(--ink-soft)}
+  .btn-ghost:hover{background:#eee}
+  .btn-primary{background:var(--pink-deep);color:#fff}
+  .btn-primary:hover{background:var(--pink-dark);box-shadow:0 6px 18px rgba(184,58,120,.5)}
+  @keyframes fadein{from{opacity:0}to{opacity:1}}
+  @keyframes modalin{from{opacity:0;transform:translateY(20px) scale(.95)}to{opacity:1;transform:none}}
+
+  /* ============ 切换转场动效 ============ */
+  #transition{position:fixed;inset:0;z-index:100;pointer-events:none;display:flex;align-items:center;justify-content:center}
+  #transition .veil{position:absolute;inset:0;background:var(--ink);opacity:0;transition:opacity .5s}
+  #transition .rhombs{position:relative;width:0;height:0}
+  #transition .rh{position:absolute;top:50%;left:50%;border:2px solid var(--pink);transform:translate(-50%,-50%) rotate(45deg);opacity:0}
+  #transition.run .veil{opacity:1}
+  #transition.run .rh{animation:rhomburst 1s ease-out forwards}
+
+  /* ============ 子区面板 ============ */
+  .sub-panel{position:fixed;left:0;right:0;bottom:0;z-index:70;transform:translateY(110%);
+    background:linear-gradient(180deg,rgba(26,26,26,.92),rgba(13,13,13,.98));
+    border-top:1px solid var(--pink);box-shadow:0 -8px 40px rgba(0,0,0,.6);transition:transform .45s cubic-bezier(.2,.9,.3,1.1);
+    max-height:56vh;display:flex;flex-direction:column}
+  .sub-panel.show{transform:translateY(0)}
+  .sub-panel .sp-head{display:flex;align-items:center;justify-content:space-between;padding:18px 32px;border-bottom:1px solid rgba(255,182,217,.25)}
+  .sp-head .sp-title{font-size:22px;letter-spacing:5px;color:var(--pink-soft)}
+  .sp-head .sp-tag{font-size:14px;letter-spacing:3px;color:var(--pink);margin-top:6px}
+  .sp-close{font-size:22px;color:var(--pink);width:36px;height:36px;border:1px solid var(--pink);transition:.25s;display:flex;align-items:center;justify-content:center}
+  .sp-close:hover{background:var(--pink-deep);color:#fff}
+  .sp-body{display:flex;gap:32px;padding:24px 32px 32px;overflow-y:auto}
+  .sp-desc{flex:0 0 38%;font-size:14px;line-height:2;letter-spacing:1px;color:rgba(255,255,255,.82)}
+  .sp-desc .quote{margin-top:16px;padding-left:14px;border-left:2px solid var(--pink);font-size:13px;color:var(--pink-soft);font-style:italic;letter-spacing:2px}
+  .sp-chars{flex:1}
+  .sp-chars .ch-hint{font-size:12px;letter-spacing:3px;color:rgba(255,255,255,.4);margin-bottom:14px;display:flex;align-items:center;gap:10px}
+  .sp-chars .ch-hint::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(255,182,217,.4),transparent)}
+  .char-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:18px}
+  .char-card{background:rgba(255,255,255,.04);border:1px solid rgba(255,182,217,.25);padding:16px 12px;text-align:center;transition:.25s;position:relative}
+  .char-card:hover{background:rgba(255,182,217,.08);border-color:var(--pink);transform:translateY(-3px)}
+  .avatar-wrap{position:relative;width:88px;height:88px;margin:0 auto 12px;transform:rotate(45deg);overflow:hidden;border:2px solid var(--pink);background:linear-gradient(135deg,#3a2030,#1a1a1a)}
+  .avatar-wrap img,.avatar-wrap .avatar-ph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:rotate(-45deg) scale(1.42)}
+  .avatar-wrap .avatar-ph{display:flex;align-items:center;justify-content:center;font-size:30px;color:var(--pink);background:
+      repeating-linear-gradient(45deg,#2a1822 0 6px,#3a2030 6px 12px)}
+  .char-name{font-size:15px;letter-spacing:2px;color:var(--pink-soft);margin-bottom:4px}
+  .char-role{font-size:11px;letter-spacing:2px;color:rgba(255,255,255,.5);margin-bottom:10px;line-height:1.6}
+  .upload-btn{display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:2px;color:var(--pink);border:1px solid rgba(255,182,217,.5);padding:5px 10px;transition:.25s}
+  .upload-btn:hover{background:var(--pink-deep);color:#fff;border-color:var(--pink-deep)}
+  .upload-btn input{display:none}
+
+  /* ============ 提示 ============ */
+  .toast{position:fixed;top:32px;left:50%;transform:translateX(-50%) translateY(-60px);z-index:120;
+    background:rgba(0,0,0,.85);border:1px solid var(--pink);color:var(--pink-soft);padding:12px 24px;
+    letter-spacing:3px;font-size:13px;transition:.35s;opacity:0}
+  .toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+
+  /* 永冻王座CSS雪域背景 */
+  .frost-bg{background:linear-gradient(180deg,#0d1118 0%,#1a2438 40%,#2a3450 100%) !important}
+  .frost-bg::before{content:"";position:absolute;inset:0;background:
+      radial-gradient(circle at 30% 20%, rgba(255,182,217,.15) 0 2px, transparent 3px) 0 0/50px 50px,
+      radial-gradient(circle at 70% 50%, rgba(255,255,255,.2) 0 1.5px, transparent 2px) 0 0/40px 40px;
+      opacity:.7}
+  .frost-bg::after{content:"";position:absolute;inset:0;background:
+      linear-gradient(180deg,transparent 0%,rgba(255,255,255,.08) 60%,rgba(255,182,217,.12) 100%)}
+
+  /* 滚动条 */
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-thumb{background:var(--pink-deep);border-radius:3px}
+  ::-webkit-scrollbar-track{background:rgba(255,255,255,.05)}
+
+  /* ============ 调试面板 ============ */
+  .debug-toggle-hint{position:fixed;bottom:10px;right:12px;z-index:130;font-size:10px;letter-spacing:1px;color:rgba(255,182,217,.35);pointer-events:none}
+  .debug-panel{position:fixed;top:0;right:0;bottom:0;width:380px;z-index:110;background:rgba(15,15,15,.97);border-left:1px solid var(--pink);box-shadow:-8px 0 32px rgba(0,0,0,.6);transform:translateX(100%);transition:transform .35s cubic-bezier(.2,.9,.3,1.1);display:flex;flex-direction:column;font-size:12px}
+  .debug-panel.show{transform:translateX(0)}
+  .dp-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid rgba(255,182,217,.3);background:rgba(255,182,217,.06)}
+  .dp-head .dp-title{font-size:14px;letter-spacing:4px;color:var(--pink-soft)}
+  .dp-head .dp-close,.dp-eb-head .dp-close{color:var(--pink);font-size:16px;width:26px;height:26px;border:1px solid var(--pink);display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .dp-head .dp-close:hover,.dp-eb-head .dp-close:hover{background:var(--pink-deep);color:#fff}
+  .dp-toolbar{display:flex;gap:8px;padding:12px 18px;border-bottom:1px solid rgba(255,182,217,.2);flex-wrap:wrap}
+  .dp-btn{padding:7px 12px;font-size:11px;letter-spacing:1px;border:1px solid var(--pink);color:var(--pink-soft);background:rgba(255,182,217,.05);transition:.2s;cursor:pointer;font-family:inherit}
+  .dp-btn:hover{background:var(--pink-deep);color:#fff}
+  .dp-btn.active{background:var(--pink-deep);color:#fff}
+  .dp-body{flex:1;overflow-y:auto;padding:14px 18px}
+  .dp-sec{margin-bottom:16px;border:1px solid rgba(255,182,217,.2);padding:12px;background:rgba(255,255,255,.02)}
+  .dp-sec-title{font-size:12px;letter-spacing:3px;color:var(--pink);margin-bottom:10px;padding-bottom:6px;border-bottom:1px dashed rgba(255,182,217,.3)}
+  .dp-field{margin-bottom:8px}
+  .dp-field label{display:block;font-size:10px;letter-spacing:2px;color:rgba(255,255,255,.5);margin-bottom:3px}
+  .dp-field input,.dp-field textarea,.dp-field select{width:100%;padding:6px 8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,182,217,.3);color:var(--paper);font-family:inherit;font-size:12px;box-sizing:border-box}
+  .dp-field textarea{resize:vertical;min-height:54px;line-height:1.6}
+  .dp-field input:focus,.dp-field textarea:focus,.dp-field select:focus{outline:none;border-color:var(--pink);background:rgba(255,182,217,.1)}
+  .dp-row{display:flex;gap:8px}
+  .dp-row .dp-field{flex:1}
+  .dp-card{border:1px solid rgba(255,182,217,.2);padding:8px;margin-bottom:8px;background:rgba(0,0,0,.2)}
+  .dp-card-title{font-size:11px;color:var(--pink-soft);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
+  .dp-del{font-size:10px;color:#ff7a7a;cursor:pointer;border:1px solid rgba(255,122,122,.4);padding:2px 6px}
+  .dp-del:hover{background:#ff7a7a;color:#fff}
+  .dp-add{font-size:11px;color:var(--pink);border:1px dashed var(--pink);padding:6px;text-align:center;cursor:pointer;width:100%;background:transparent;font-family:inherit;margin-top:4px}
+  .dp-add:hover{background:rgba(255,182,217,.1)}
+
+  /* 调试面板内：头像管理 */
+  .dp-avatar-row{display:flex;align-items:center;gap:10px}
+  .dp-avatar-thumb{width:48px;height:48px;flex:none;overflow:hidden;border:1px solid var(--pink);background:linear-gradient(135deg,#3a2030,#1a1a1a);display:flex;align-items:center;justify-content:center}
+  .dp-avatar-thumb img{width:100%;height:100%;object-fit:cover}
+  .dp-avatar-thumb .dp-avatar-ph{color:var(--pink);font-size:18px;font-family:var(--serif)}
+  .dp-avatar-ops{display:flex;gap:6px;flex-wrap:wrap}
+  .drag-mode .hotspot{cursor:move !important}
+  .drag-mode .hotspot .diamond{animation:none !important}
+  .drag-mode .hotspot.dragging{z-index:50}
+  .drag-mode .hotspot.dragging .diamond{background:var(--pink-deep) !important;transform:rotate(45deg) scale(1.5)}
+  .coord-tip{position:fixed;z-index:140;background:rgba(0,0,0,.92);border:1px solid var(--pink);color:var(--pink-soft);padding:4px 10px;font-size:11px;letter-spacing:1px;pointer-events:none;display:none;font-family:Consolas,monospace}
+  .coord-tip.show{display:block}
+  .dp-export{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;padding:40px}
+  /* 调试面板打开时，舞台/顶栏/子区面板向左收缩，避免被遮挡 */
+  body.debug-open #stage{right:380px}
+  body.debug-open .topbar{right:380px}
+  body.debug-open .sub-panel{right:380px}
+  @media(max-width:768px){
+    body.debug-open #stage,body.debug-open .topbar,body.debug-open .sub-panel{right:0}
+    .debug-panel{width:100%}
+  }
+  .dp-export.show{display:flex}
+  .dp-export-box{width:min(720px,92vw);height:min(80vh,620px);background:#1a1a1a;border:1px solid var(--pink);display:flex;flex-direction:column}
+  .dp-eb-head{padding:12px 18px;border-bottom:1px solid rgba(255,182,217,.3);display:flex;justify-content:space-between;align-items:center;color:var(--pink-soft);letter-spacing:2px;font-size:12px}
+  .dp-export-box textarea{flex:1;background:#0d0d0d;color:#eee;border:none;padding:16px;font-family:Consolas,'Courier New',monospace;font-size:11px;line-height:1.6;resize:none;outline:none}
+  .dp-eb-foot{padding:12px 18px;border-top:1px solid rgba(255,182,217,.3);display:flex;gap:10px;justify-content:flex-end}
+
+  /* ============ 手机端：竖屏提示 ============ */
+  .rotate-tip{position:fixed;inset:0;z-index:9999;background:linear-gradient(160deg,#1a1a1a,#2a1830);
+    display:none;align-items:center;justify-content:center;flex-direction:column;gap:32px;padding:40px;text-align:center}
+  .rotate-tip .phone-ico{width:64px;height:104px;border:3px solid var(--pink);border-radius:10px;position:relative;
+    animation:phoneRotate 2.2s ease-in-out infinite}
+  .rotate-tip .phone-ico::before{content:"";position:absolute;top:6px;left:50%;transform:translateX(-50%);
+    width:18px;height:3px;background:var(--pink);border-radius:2px}
+  .rotate-tip .phone-ico::after{content:"";position:absolute;bottom:6px;left:50%;transform:translateX(-50%);
+    width:10px;height:10px;border:2px solid var(--pink);border-radius:50%}
+  .rotate-tip .tip-text{font-size:18px;letter-spacing:6px;color:var(--pink-soft);font-family:var(--serif)}
+  .rotate-tip .tip-sub{font-size:12px;letter-spacing:3px;color:rgba(255,255,255,.5);margin-top:-20px}
+  .rotate-tip .tip-go{margin-top:8px;font-size:12px;letter-spacing:2px;color:rgba(255,255,255,.4);
+    border:1px solid rgba(255,255,255,.25);padding:8px 18px;cursor:pointer;background:transparent;font-family:inherit}
+  .rotate-tip .tip-go:hover{color:var(--pink);border-color:var(--pink)}
+  @keyframes phoneRotate{
+    0%,40%{transform:rotate(0deg)}
+    60%,100%{transform:rotate(90deg)}
+  }
+  /* 竖屏手机才显示提示 */
+  @media(max-width:768px) and (orientation:portrait){
+    .rotate-tip{display:flex}
+  }
+  /* 用户已选择"仍要观看"后，本会话内不再弹出 */
+  body.keep-viewing .rotate-tip{display:none !important}
+
+  /* ============ 主题曲：音乐控件 ============ */
+  .topbar-right{display:flex;align-items:center;gap:14px}
+  .music-box{
+    position:relative;width:38px;height:38px;border-radius:50%;flex:none;
+    background:radial-gradient(circle at 35% 35%,var(--pink-soft),var(--pink) 55%,var(--pink-deep));
+    border:2px solid rgba(255,255,255,.8);
+    box-shadow:0 0 0 3px rgba(255,182,217,.25),0 4px 12px rgba(0,0,0,.4),inset 0 0 6px rgba(255,255,255,.4);
+    display:flex;align-items:center;justify-content:center;
+    transition:transform .3s,box-shadow .3s;cursor:pointer;
+  }
+  .music-box:hover{transform:scale(1.08);box-shadow:0 0 0 5px rgba(255,94,156,.35),0 6px 16px rgba(0,0,0,.5),inset 0 0 8px rgba(255,255,255,.5)}
+  .music-box .music-disc{
+    position:absolute;inset:5px;border-radius:50%;
+    background:conic-gradient(from 0deg,var(--pink-deep),var(--pink),var(--pink-soft),var(--pink-deep));
+    opacity:.85;
+  }
+  .music-box .music-disc-inner{
+    position:absolute;top:50%;left:50%;width:6px;height:6px;border-radius:50%;
+    background:#fff;transform:translate(-50%,-50%);box-shadow:0 0 3px rgba(255,255,255,.8);
+  }
+  .music-box .music-note{
+    position:relative;z-index:2;font-size:15px;color:#fff;
+    text-shadow:0 1px 3px rgba(0,0,0,.5);font-weight:bold;
+  }
+  .music-box.playing{animation:musicSpin 4s linear infinite}
+  .music-box.playing .music-note{opacity:0}
+  @keyframes musicSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+
+  /* ============ 歌词层（播放器左侧，仅当前一句，垂直居中对齐） ============ */
+  .lyric-layer{
+    flex:none;max-width:280px;
+    text-align:right;pointer-events:none;
+    opacity:0;transition:opacity .4s;
+    text-shadow:0 2px 8px rgba(0,0,0,.9),0 0 16px rgba(0,0,0,.6);
+  }
+  .lyric-layer.show{opacity:1}
+  .lyric-layer .l-cur{
+    font-size:14px;letter-spacing:3px;color:var(--pink-soft);
+    font-family:var(--serif);font-weight:500;line-height:1.5;
+  }
+
+  /* ============ 首次启动音乐提示（已弃用，样式保留作占位） ============ */
+
+  /* ============ 响应式 ============ */
+  /* 手机竖屏：基础适配（即使跳过提示也能看） */
+  @media(max-width:768px){
+    .topbar{padding:10px 14px}
+    .brand .title{font-size:16px;letter-spacing:3px}
+    .brand .sub{font-size:9px;letter-spacing:2px}
+    .crumb{font-size:11px;letter-spacing:2px;padding:6px 10px}
+    .hotspot .diamond{width:20px;height:20px}
+    .hotspot .label{font-size:10px;letter-spacing:2px;padding:3px 7px}
+    .back-btn{font-size:11px;padding:6px 10px}
+    .modal{padding:22px 22px}
+    .modal .m-title{font-size:20px;letter-spacing:4px}
+    .modal .m-desc{font-size:13px;line-height:1.8;margin-bottom:18px}
+    .sub-panel{max-height:62vh}
+    .sp-head{padding:14px 18px}
+    .sp-head .sp-title{font-size:18px;letter-spacing:3px}
+    .sp-head .sp-tag{font-size:12px;letter-spacing:2px;margin-top:4px}
+    .sp-body{flex-direction:column;gap:14px;padding:16px}
+    .sp-desc{flex:none;font-size:13px;line-height:1.8}
+    .sp-chars .ch-hint{font-size:11px;margin-bottom:10px}
+    .char-grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px}
+    .char-card{padding:12px 8px}
+    .avatar-wrap{width:72px;height:72px}
+    .char-name{font-size:13px}
+    .char-role{font-size:10px}
+    .debug-panel{width:100%}
+    .debug-toggle-hint{font-size:9px}
+  }
+
+  /* 手机横屏：专项优化 */
+  @media(max-width:900px) and (orientation:landscape) and (max-height:500px){
+    .topbar{padding:8px 16px}
+    .brand{flex-direction:row;align-items:center;gap:12px}
+    .brand .title{font-size:15px;letter-spacing:2px}
+    .brand .sub{display:none}
+    .crumb{font-size:11px;padding:5px 10px}
+    .back-btn{font-size:10px;padding:4px 8px}
+    .hotspot .diamond{width:18px;height:18px}
+    .hotspot .label{font-size:10px;letter-spacing:1px;padding:2px 6px}
+    .sub-panel{max-height:50vh}
+    .sp-head{padding:10px 16px}
+    .sp-head .sp-title{font-size:16px;letter-spacing:3px}
+    .sp-head .sp-tag{font-size:11px;margin-top:2px}
+    .sp-body{padding:12px 16px 16px;gap:16px}
+    .sp-desc{flex:0 0 42%;font-size:12px;line-height:1.7}
+    .sp-desc .quote{margin-top:10px;font-size:11px}
+    .sp-chars .ch-hint{font-size:10px;margin-bottom:8px}
+    .char-grid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+    .char-card{padding:10px 6px}
+    .avatar-wrap{width:60px;height:60px;margin-bottom:8px}
+    .char-name{font-size:12px;letter-spacing:1px;margin-bottom:2px}
+    .char-role{font-size:9px;margin-bottom:6px;line-height:1.4}
+    .upload-btn{font-size:10px;padding:4px 8px;letter-spacing:1px}
+    .modal{width:min(420px,92vw);padding:24px}
+    .modal .m-title{font-size:20px;letter-spacing:4px}
+    .modal .m-desc{font-size:12px;line-height:1.7;margin-bottom:16px}
+    .modal .m-tag{font-size:11px;margin-bottom:10px}
+    .btn{padding:8px 16px;font-size:12px}
+  }
+</style>
+</head>
+<body>
+
+<!-- 手机竖屏：横屏观看提示层 -->
+<div class="rotate-tip" id="rotate-tip">
+  <div class="phone-ico"></div>
+  <div class="tip-text">建议横屏观看</div>
+  <div class="tip-sub">为获得最佳体验，请将设备横置</div>
+  <button class="tip-go" id="tip-go">仍要观看</button>
+</div>
+
+<!-- 主题曲 -->
+<audio id="bgm-audio" preload="auto" loop src="assets/audio/童话刻着你我.mp3"></audio>
+
+<!-- 菱形背景层 -->
+<div class="rhombus-bg"></div>
+<div class="rhombus-deco"></div>
+
+<!-- 舞台 -->
+<div id="stage">
+  <div id="map-world" class="map-layer active"></div>
+  <div id="map-region" class="map-layer"></div>
+</div>
+
+<!-- 顶栏 -->
+<div class="topbar">
+  <button class="back-btn" id="back-btn" onclick="goWorld()">‹ 返回总图</button>
+  <div class="brand">
+    <div class="title" id="brand-title">瑰丽王国</div>
+    <div class="sub">万象奇点 · 失序童话地图</div>
+  </div>
+  <div class="topbar-right">
+    <div class="lyric-layer" id="lyric-layer"></div>
+    <button class="music-box" id="music-box" title="主题曲：童话刻着你我">
+      <span class="music-disc">
+        <span class="music-disc-inner"></span>
+      </span>
+      <span class="music-note">♪</span>
+    </button>
+    <div class="crumb">
+      <span id="crumb-world">总图</span>
+      <span class="sep" id="crumb-sep" style="display:none">›</span>
+      <span class="cur" id="crumb-region"></span>
+    </div>
+  </div>
+</div>
+
+<!-- 区域简介弹窗 -->
+<div class="modal-mask" id="modal-mask" onclick="closeModalBg(event)">
+  <div class="modal" id="modal-body"></div>
+</div>
+
+<!-- 子区面板 -->
+<div class="sub-panel" id="sub-panel">
+  <div class="sp-head">
+    <div>
+      <div class="sp-title" id="sp-title"></div>
+      <div class="sp-tag" id="sp-tag"></div>
+    </div>
+    <button class="sp-close" onclick="closeSubPanel()">✕</button>
+  </div>
+  <div class="sp-body">
+    <div class="sp-desc" id="sp-desc"></div>
+    <div class="sp-chars">
+      <div class="ch-hint">相关角色 · 名录</div>
+      <div class="char-grid" id="char-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 转场动效 -->
+<div id="transition">
+  <div class="veil"></div>
+  <div class="rhombs" id="rhombs"></div>
+</div>
+
+<!-- 提示 -->
+<div class="toast" id="toast"></div>
+
+<!-- 调试面板 -->
+<div class="debug-toggle-hint">调试 · Ctrl+Shift+D</div>
+<div class="coord-tip" id="coord-tip"></div>
+<div class="debug-panel" id="debug-panel">
+  <div class="dp-head">
+    <div class="dp-title">调试面板</div>
+    <span class="dp-close" onclick="toggleDebug(false)">✕</span>
+  </div>
+  <div class="dp-toolbar">
+    <button class="dp-btn" id="btn-drag" onclick="toggleDragMode()">位置调试</button>
+    <button class="dp-btn" onclick="exportData()">导出数据</button>
+    <button class="dp-btn" onclick="resetDebug()">重置</button>
+  </div>
+  <div class="dp-body" id="dp-body"></div>
+</div>
+<div class="dp-export" id="dp-export">
+  <div class="dp-export-box">
+    <div class="dp-eb-head"><span>导出的 WORLD 数据 · 复制后替换 HTML 中的 WORLD 变量即可永久生效</span><span class="dp-close" onclick="closeExport()">✕</span></div>
+    <textarea id="dp-export-text" readonly></textarea>
+    <div class="dp-eb-foot">
+      <button class="dp-btn" onclick="copyExport()">复制全部</button>
+      <button class="dp-btn" onclick="closeExport()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   世界数据 — 可自行增删修改
+   hotspot 坐标为百分比 (x:横向 0-100, y:纵向 0-100)
+   ============================================================ */
+const ASSET = "assets/bg/";
+const WORLD = {
+  "name": "失序童话",
+  "bg": "assets/bg/地图.jpg",
+  "regions": [
+    {
+      "id": "north-sea",
+      "name": "北海洋",
+      "tagline": "潮汐与歌声沉睡的蔚蓝之海",
+      "desc": "北海之境是瑰丽王国最古老的疆域。极北的冰雪女王守护着永恒的冬日，蓝眼泪珊瑚海下的人鱼以歌声织网，悬崖上的城堡国家眺望着潮汐，而南方无垠的沙海中，沙语者追逐流星的轨迹。四方疆域被同一片北海的呼吸相连。",
+      "bg": "assets/bg/北海洋.jpg",
+      "hotspot": {
+        "x": 28.2,
+        "y": 18.2
+      },
+      "subareas": [
+        {
+          "name": "沙漠",
+          "taleName": "《阿拉丁神灯》",
+          "desc": "干燥炎热的沙漠城邦，居民以游牧和绿洲农业为生，民风豪爽好客。见面抚胸行礼，集市上茶饮待客是基本礼节。人们衣着宽松以适应当地气候，日常生活中骆驼仍是重要伙伴。",
+          "quote": "听说沙漠里有个叫阿拉祁的年轻人，他的魔毯能穿过最烈的风沙。要是能遇见他，说不定那张毯子会愿意载我们一程——直抵冰雪王国的边境。",
+          "hotspot": {
+            "x": 22,
+            "y": 30
+          },
+          "chars": [
+            {
+              "name":"阿拉祁","avatar":"assets/avatars/阿拉祁.jpg","role": "热血开朗的青年",
+              "desc": "拥有神灯和魔毯的冒险家"
+            },
+            {
+              "name":"兮知公主","avatar":"assets/avatars/兮知公主.jpg","role": "沙漠王国公主",
+              "desc": "尊贵、亲民、热爱冒险的公主"
+            },
+            {
+              "name":"逐灯神","avatar":"assets/avatars/逐灯神.jpg","role": "神灯精灵",
+              "desc": "传说中的灯中仙，可以实现他人愿望"
+            },
+            {
+              "name": "潜大盗",
+              "role": "大盗",
+              "desc": "大盗团的头子，四处作恶"
+            }
+          ]
+        },
+        {
+          "name": "无缺城堡",
+          "taleName": "《皇帝的新装》",
+          "desc": "无缺皇帝统治着以他命名的自治国。他华服加身，自认完美无缺，可他的子民从不抬头看他——他们看得太清楚了，清楚到连奉承都懒得说出口。",
+          "quote": "你知道吗，无缺皇帝最近像是换了个人。有人说他是老了，有人说他是终于听见了百姓的声音。不管怎么说——他好像没那么招人烦了。",
+          "hotspot": {
+            "x": 83.4,
+            "y": 52.5
+          },
+          "chars": [
+            {
+              "name":"无缺皇帝","avatar":"assets/avatars/无缺皇帝.jpg","role": "无缺城堡的皇帝",
+              "desc": "虚荣的皇帝，爱好穿华服，无视诉求"
+            },
+            {
+              "name":"真相梓","avatar":"assets/avatars/真相梓.jpg","role": "平民儿童",
+              "desc": "真诚的孩子，如实说出自己看到的真相"
+            },
+            {
+              "name":"岩布布","avatar":"assets/avatars/岩布布.jpg","role": "放逐者/骗子",
+              "desc": "被放逐的丈夫，假扮后回来行骗皇帝"
+            },
+            {
+              "name":"芝布布","avatar":"assets/avatars/芝布布.jpg","role": "放逐者/骗子",
+              "desc": "被放逐的妻子，假扮后回来行骗皇帝"
+            }
+          ]
+        },
+        {
+          "name": "海底王国",
+          "taleName": "《海的女儿》",
+          "desc": "夜晚的海面是她们的舞台。人鱼们坐在礁石上，歌声顺着潮水飘向远方。而在深得照不进月光的地方，矗立着一座古老的海底宫殿——那是人鱼族的故土，一代代族人在回廊间穿行，守护着海洋最古老的文明。",
+          "quote": "怎能让人鱼族一直掌管北海？他们就应该交出北方巫师和晶石！",
+          "hotspot": {
+            "x": 32.2,
+            "y": 52.4
+          },
+          "chars": [
+            {
+              "name":"人鱼殇","avatar":"assets/avatars/人鱼殇.jpg","role": "现任人鱼公主",
+              "desc": "曾救过残误会，后为了海底安危奔走"
+            },
+            {
+              "name":"魔药悟","avatar":"assets/avatars/魔药悟.jpg","role": "北方巫师",
+              "desc": "为维持北海稳定，一直在寻找遗落的晶石"
+            },
+            {
+              "name":"艾洛海皇后","avatar":"assets/avatars/艾洛海皇后.jpg","role": "人鱼族王后",
+              "desc": "人鱼殇的母后"
+            },
+            {
+              "name": "耶海皇",
+              "role": "海王",
+              "desc": "人鱼殇的父王"
+            }
+          ]
+        },
+        {
+          "name": "蓝眼泪城堡",
+          "taleName": "《海的女儿》",
+          "desc": "它因蓝眼泪海岸而得名——每当夜色浸透海面，岸边的荧光便如星辰坠落。这里是北海最醒目的建筑，塔楼与廊桥交织成一座繁忙的枢纽，商船、信使与旅人在这里交汇。而皇室的藏书塔中，尘封着北海最古老的资料。",
+          "quote": "你爱上了陆地上的王子，所以想要双腿？（这不值得……）",
+          "hotspot": {
+            "x": 50,
+            "y": 74.2
+          },
+          "chars": [
+            {
+              "name": "残误会",
+              "role": "海难王子",
+              "desc": "曾遇到海难，被人鱼所救"
+            },
+            {
+              "name": "邻国薇尔",
+              "role": "邻国公主",
+              "desc": "和残误会订婚的公主，无缺皇帝的女儿"
+            }
+          ]
+        },
+        {
+          "name": "冰雪王国",
+          "taleName": "《冰雪女王》",
+          "desc": "坐落在雪山之巅，冰雪女王的国度被高大的冰墙环绕。当地人常说，那里并非寻常人可以踏入——冰雪魔法筑起的屏障与险峻的山势，让整座城堡与世隔绝，高高在上，像一枚冻住的月亮。",
+          "quote": "那座雪山上的城堡？那是冰雪女王的家。冰墙高得连鹰都飞不过去，更别说女王还性情怪癖，别想了，还是离远点吧。",
+          "hotspot": {
+            "x": 82.1,
+            "y": 19.6
+          },
+          "chars": [
+            {
+              "name":"冰雪娜","avatar":"assets/avatars/冰雪娜.jpg","role": "冰雪女王",
+              "desc": "深居简出的女王，常年居于冰雪国度"
+            },
+            {
+              "name":"加途","avatar":"assets/avatars/加途.jpg","role": "山脚下村落的儿童",
+              "desc": "被掳走来到冰雪国度，被侵染了心智"
+            },
+            {
+              "name":"格尔镜","avatar":"assets/avatars/格尔镜.jpg","role": "有魔力的女孩",
+              "desc": "来救自己朋友的勇敢女孩"
+            },
+            {
+              "name":"黑血镜","avatar":"assets/avatars/黑血镜.jpg","role": "谎言之镜",
+              "desc": "邪恶的造物，认为自己和姐姐只能活一个"
+            },
+            {
+              "name":"白羽镜","avatar":"assets/avatars/白羽镜.jpg","role": "真实之镜",
+              "desc": "曾亲手封印弟弟，后成为弟弟的复仇目标"
+            },
+            {
+              "name":"骑士辉","avatar":"assets/avatars/骑士辉.jpg","role": "骑士",
+              "desc": "以守护冰雪女王为职"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "emerald-center",
+      "name": "翡翠城",
+      "tagline": "瑰丽王国的心脏，连接着四方区域",
+      "desc": "翡翠城是瑰丽王国的中心邦国，总管着四方区域，是整个王国的政治、经济中心。这里有高耸的城堡、繁华的集市，也有废弃的工厂和秘密的监狱。在翡翠城的高塔之上，由长发莲守护着维系整个瑰丽王国的“奇境童话书”。",
+      "bg": "assets/bg/高塔外景.jpg",
+      "hotspot": {
+        "x": 50,
+        "y": 45
+      },
+      "subareas": [
+        {
+          "name": "翡翠主堡",
+          "taleName": "《绿野仙踪》《长发公主》",
+          "desc": "主城堡通体由翡翠与白玉筑成，华美而威严，是整片王国权力巅峰的象征。",
+          "quote": "奥兹留国王可是个好国王，就是那公主失踪得太突然，老百姓都替他难过。不过还好，长发莲公主一来，翡翠城整个儿都醒了，像是有人把窗户全推开了。",
+          "hotspot": {
+            "x": 73.7,
+            "y": 51.9
+          },
+          "chars": [
+            {
+              "name":"奥兹留","avatar":"assets/avatars/奥兹留.jpg","role": "翡翠城国王/瑰丽王国至尊王",
+              "desc": "统领全王国的至尊王"
+            },
+            {
+              "name":"高塔杰","avatar":"assets/avatars/高塔杰.jpg","role": "骑士团团长",
+              "desc": "从北海洋沙漠皇宫来历练做骑士的王子"
+            }
+          ]
+        },
+        {
+          "name": "王国监狱",
+          "taleName": "穿靴子的猫",
+          "desc": "城堡地底深处有一座监狱，那里关着所有让王国头疼的人——犯下重罪的被铁链锁在最暗的底层，小偷小摸的轻犯关在上层走廊，而魔法犯，则被单独隔开。每一层都有自己的规矩，每一个人都在等着刑期结束的那一天。",
+          "quote": "巧心，不要为了我浪费一根火柴，带上纽扣就好。我相信，你们一定可以拯救瑰丽王国",
+          "hotspot": {
+            "x": 9.8,
+            "y": 71.5
+          },
+          "chars": [
+            {
+              "name":"贫穷晚","avatar":"assets/avatars/贫穷晚.jpg","role": "磨坊主的小女儿",
+              "desc": "继承了一只会说话的猫"
+            },
+            {
+              "name":"纽斯猫","avatar":"assets/avatars/纽斯猫.jpg","role": "穿靴子的猫（伪装）",
+              "desc": "穿上靴子，纽扣也是童话角色啦"
+            }
+          ]
+        },
+        {
+          "name": "小镇街道",
+          "taleName": "《穿靴子的猫》",
+          "desc": "小镇不大，却热闹得很。人来人往，叫卖声、车铃声、锅铲碰铁锅的声响混在一起，烟火气十足。在奥兹留的管理下，一切都井井有条——街面干净，商铺规矩，连路边摆摊的老奶奶都知道该几点收工。",
+          "quote": "这是我的猫！谁也别想抢走！",
+          "hotspot": {
+            "x": 61.3,
+            "y": 84.9
+          },
+          "chars": [
+            {
+              "name":"贫穷晚","avatar":"assets/avatars/贫穷晚.jpg","role": "磨坊主的小女儿",
+              "desc": "继承了一只会说话的猫"
+            },
+            {
+              "name":"纽斯猫","avatar":"assets/avatars/纽斯猫.jpg","role": "穿靴子的猫（伪装）",
+              "desc": "穿上靴子，纽扣也是童话角色啦"
+            },
+            {
+              "name":"火柴心","avatar":"assets/avatars/火柴心.jpg","role": "卖火柴的小女孩（伪装）",
+              "desc": "没来得及换装的巧心"
+            },
+			{
+			  "name":"纪信信","avatar":"assets/avatars/纪信信.jpg","role": "信使",
+			  "desc": "全王国第一日报社的金牌信使"
+			}
+          ]
+        },
+        {
+          "name": "守护高塔",
+          "taleName": "《长发公主》",
+          "desc": "王国最高的塔楼上，藏着一本影响整个国度的奇境童话书。近年来，长发莲公主主动担起了看守之责，每日翻阅、守护，仿佛在用那本书，默默守护着整个王国的梦。",
+          "quote": "童话书被污染了！长发莲公主也陷入了沉睡！我们的王国会变成什么样子啊……",
+          "hotspot": {
+            "x": 32.1,
+            "y": 42.6
+          },
+          "chars": [
+            {
+              "name":"长发莲","avatar":"assets/avatars/长发莲.jpg","role": "翡翠城公主（养女）",
+              "desc": "拥有一头有魔力的金发的公主"
+            },
+            {
+              "name":"高塔杰","avatar":"assets/avatars/高塔杰.jpg","role": "骑士团团长",
+              "desc": "从北海洋沙漠皇宫来历练做骑士的王子"
+            },
+            {
+              "name":"青春冥","avatar":"assets/avatars/青春冥.jpg","role": "神秘女巫",
+              "desc": "想要夺取童话书的人"
+            }
+          ]
+        },
+        {
+          "name": "废弃工厂",
+          "taleName": "《穿靴子的猫》《绿野仙踪》",
+          "desc": "翡翠城工厂曾以禁忌之术将人制成铁皮玩具，事发后，国王亲自下令将其封停废弃。有大量的钢铁和废弃工具堆积在此处。",
+          "quote": "那场改造事件太可怕了，那些人就该得到惩治！不过……最后的改造名单上差了一个人没有找到，你说，他不会真的变成了铁皮人吧？",
+          "hotspot": {
+            "x": 40.8,
+            "y": 68.7
+          },
+          "chars": [
+            {
+              "name":"铁皮辙","avatar":"assets/avatars/铁皮辙.jpg","role": "铁皮人",
+              "desc": "被改造成铁皮人，想得到能感受到爱的心"
+            }
+          ]
+        },
+        {
+          "name": "临时征集处",
+          "taleName": "《绿野仙踪》《穿靴子的猫》",
+          "desc": "那是王国士兵临时搭建的营地，专门用来号召和考验前来应征的勇者。",
+          "quote": "成为勇者的人，国王大人可以实现他的一个愿望！",
+          "hotspot": {
+            "x": 69.4,
+            "y": 70
+          },
+          "chars": [
+            {
+              "name":"火柴心","avatar":"assets/avatars/火柴心.jpg","role": "卖火柴的小女孩（伪装）",
+              "desc": "试图来当勇者的巧心"
+            },
+            {
+              "name":"桃乐安","avatar":"assets/avatars/桃乐安.jpg","role": "忘记家在何处的女孩",
+              "desc": "想要通过成为勇者，满足找到家的愿望"
+            },
+            {
+              "name":"贫穷晚","avatar":"assets/avatars/贫穷晚.jpg","role": "磨坊主的小女儿",
+              "desc": "想要通过成为勇者，变得富有"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pale-forest",
+      "name": "白森林",
+      "tagline": "广袤的原始森林，生活着人类聚落和狼族部落。",
+      "desc": "广袤的森林里，幽深小径连接着巫师的糖果屋、三只小猪的砖石堡垒，和那座黑白分明的城堡。银月湖畔长满奇珍异草，采药人在夜里提灯穿行。更远处的国度有着陌生的人们，他们沿着这些路走来，便成了森林里的新故事。",
+      "bg": "assets/bg/白森林2.jpg",
+      "hotspot": {
+        "x": 85.3,
+        "y": 48.1
+      },
+      "subareas": [
+        {
+          "name": "三只小猪的房子",
+          "taleName": "《三只小猪》",
+          "desc": "拥有少量魔力的小猪们在这里建造起自己梦想中的家。第一只小猪选择建了水中的堡垒，第二只小猪建出花瓣状的屋子，第三只小猪用冰雪砌了一座圆滚滚的冰屋。三座小屋遥遥相望，成了这片草地上最有趣的风景。",
+          "quote": "抱歉打扰了！我的朋友白雪颜昏睡了，有人在追我们，能让我们躲一会儿吗？",
+          "hotspot": {
+            "x": 12.1,
+            "y": 32.4
+          },
+          "chars": [
+            {
+              "name":"欧大猪","avatar":"assets/avatars/欧大猪.jpg","role": "三只小猪的大哥",
+              "desc": "建造了水中堡垒"
+            },
+            {
+              "name":"梦二猪","avatar":"assets/avatars/梦二猪.jpg","role": "三只小猪的二姐",
+              "desc": "建造了花花屋"
+            },
+            {
+              "name":"芜小猪","avatar":"assets/avatars/芜小猪.jpg","role": "三只小猪的小弟",
+              "desc": "建造了冰屋"
+            },
+            {
+              "name":"小霜帽","avatar":"assets/avatars/小霜帽.jpg","role": "小红帽",
+              "desc": "森林的住民，白雪颜和大天狼的朋友"
+            },
+            {
+              "name":"白雪颜","avatar":"assets/avatars/白雪颜.jpg","role": "白雪公主",
+              "desc": "被婕外婆暗算后昏睡不醒"
+            }
+          ]
+        },
+        {
+          "name": "狼族领地",
+          "taleName": "《小红帽》",
+          "desc": "狼族部落藏匿于远离人烟的密林深处，茅屋与兽骨搭建的棚舍沿着溪流错落排开。篝火终年不灭，族人们在月圆之夜仰首长啸。这里没有人类的足迹，只有狼群彼此依偎的温度，和风中传递的、属于荒野的古老语言。",
+          "quote": "如果你能做到，说明你确实有让森林各族放下戒心的本事。做不到，就别跟我提什么和平。",
+          "hotspot": {
+            "x": 83.8,
+            "y": 23.6
+          },
+          "chars": [
+            {
+              "name":"大天狼","avatar":"assets/avatars/大天狼.jpg","role": "狼族少主",
+              "desc": "狼族唯一的少主，小霜帽的朋友"
+            },
+            {
+              "name":"老禅王","avatar":"assets/avatars/老禅王.jpg","role": "狼王",
+              "desc": "狼族的王，为狼族的未来煞费苦心"
+            }
+          ]
+        },
+        {
+          "name": "森林居民区",
+          "taleName": "《小红帽》",
+          "desc": "小红帽住在森林中屋舍密集的村落里，石板路窄窄地缠绕在屋檐之间。她时常挎着篮子穿过村巷，去林中拜访外婆，带上新烤的饼和刚摘的野果。一路上她记下每一片摇晃的树影、每一声鸟鸣，好讲给坐在摇椅里的外婆听。",
+          "quote": "今天给外婆带点什么好吃的呢？",
+          "hotspot": {
+            "x": 32.1,
+            "y": 49.5
+          },
+          "chars": [
+            {
+              "name":"小霜帽","avatar":"assets/avatars/小霜帽.jpg","role": "小红帽",
+              "desc": "生活在森林里的女孩"
+            },
+            {
+              "name":"婕外婆","avatar":"assets/avatars/婕外婆.jpg","role": "小霜帽的外婆（伪装）",
+              "desc": "住在森林边缘的外婆"
+            }
+          ]
+        },
+        {
+          "name": "黑白城堡",
+          "taleName": "《白雪公主》",
+          "desc": "森林中最醒目的是一座通体黑白的城堡，黑白相间的塔楼刺破林冠，像一道凝固的琴键。老国王刚刚离世，继后接管了权柄，传闻她拥有一面能回答任何问题的神奇魔镜。城堡里每日灯火通明，却无人知晓那面镜子里，究竟映着谁的影子。",
+          "quote": "我能看穿表象，却无法触碰本质。毕竟我也是这本童话书里的‘角色’，哪有角色去修改‘创世之书’的道理？那不是倒反天罡么？",
+          "hotspot": {
+            "x": 63.9,
+            "y": 63.4
+          },
+          "chars": [
+            {
+              "name":"黑心灵","avatar":"assets/avatars/黑心灵.jpg","role": "年轻的继后",
+              "desc": "从遥远的国度联姻过来，带着一个魔镜"
+            },
+            {
+              "name":"魔镜然","avatar":"assets/avatars/魔镜然.jpg","role": "魔镜",
+              "desc": "魔镜神器的化形，知晓一切事情"
+            },
+            {
+              "name": "修国王",
+              "role": "已故的老国王",
+              "desc": "因为手里藏着晶石，被染巫邪暗算"
+            },
+            {
+              "name":"猎人洛","avatar":"assets/avatars/猎人洛.jpg","role": "猎人",
+              "desc": "黑心灵的侍卫，后来去看守白雪颜"
+            }
+          ]
+        },
+        {
+          "name": "银月湖畔",
+          "taleName": "《糖果屋》",
+          "desc": "林深处藏着一片静谧的魔力湖泊，湖岸四周恣意盛开着各色草药花卉，空气里浮动着甘苦交织的草木香气。待到夜幕降临，成千上万的萤火从花丛间升起，与倒映在水中的光点相呼应。",
+          "quote": "银月湖……那是前任女巫巫莉娅的冥想地，被强大的净化结界包围。",
+          "hotspot": {
+            "x": 51,
+            "y": 91.3
+          },
+          "chars": [
+            {
+              "name":"巫莉娅","avatar":"assets/avatars/巫莉娅.jpg","role": "前任东方女巫",
+              "desc": "被染巫邪害死之后，残魂留驻等待转机"
+            }
+          ]
+        },
+        {
+          "name": "糖果屋",
+          "taleName": "《糖果屋》",
+          "desc": "森林深处有一座无人抵达的糖果屋，墙壁是巧克力砌的，屋顶覆着薄荷糖瓦片，门前的石子路其实是五颜六色的糖豆。对森林里走失的孩子有着极强的吸引力。",
+          "quote": "哥哥，是糖果造的房子诶！我们不用饿死了！",
+          "hotspot": {
+            "x": 23.4,
+            "y": 18.7
+          },
+          "chars": [
+            {
+              "name":"格莱拉","avatar":"assets/avatars/格莱拉.jpg","role": "平民的女儿",
+              "desc": "迷失在森林中的妹妹"
+            },
+            {
+              "name":"汉赛博","avatar":"assets/avatars/汉赛博.jpg","role": "平民的儿子",
+              "desc": "迷失在森林中的哥哥"
+            },
+            {
+              "name":"染巫邪","avatar":"assets/avatars/染巫邪.jpg","role": "东方巫师",
+              "desc": "被从天而降的房子砸伤，渴望统治东方"
+            },
+            {
+              "name": "暮人马",
+              "role": "被诅咒的妖精",
+              "desc": "染巫邪收来的打工仔"
+            }
+          ]
+        },
+        {
+          "name": "矮人之家",
+          "taleName": "《白雪公主》",
+          "desc": "被诅咒化成七个小矮人的矿工，住在森林老矿场的木屋里。七张床、七把小镐、一锅土豆浓汤，日子平淡而重复。直到雪夜，少女白雪颜叩门借宿，矮人们收留了她，腾出暖铺、分给她热汤，第二天又用木板拼出一张小床。从此，矿场多了一只碗、一把凳，和每天傍晚准时响起的、温柔的歌。",
+          "quote": "我们八个人就是一家子了！",
+          "hotspot": {
+            "x": 10.1,
+            "y": 62
+          },
+          "chars": [
+            {
+              "name":"白雪颜","avatar":"assets/avatars/白雪颜.jpg","role": "白雪公主",
+              "desc": "离开城堡后，被矮人们接纳，生活在这里"
+            },
+            {
+              "name":"害羞鬼墨墨","avatar":"assets/avatars/害羞鬼墨墨.jpg","role": "小矮人",
+              "desc": "容易害羞的红色矮人"
+            },
+            {
+              "name":"喷嚏精墨墨","avatar":"assets/avatars/喷嚏精墨墨.jpg","role": "小矮人",
+              "desc": "总是打喷嚏的橙色矮人"
+            },
+            {
+              "name":"开心果墨墨","avatar":"assets/avatars/开心果墨墨.jpg","role": "小矮人",
+              "desc": "乐观向上的黄色矮人"
+            },
+            {
+              "name":"万事通墨墨","avatar":"assets/avatars/万事通墨墨.jpg","role": "小矮人",
+              "desc": "矮人之首，聪慧的绿色矮人"
+            },
+            {
+              "name":"糊涂蛋墨墨","avatar":"assets/avatars/糊涂蛋墨墨.jpg","role": "小矮人",
+              "desc": "总是糊涂的青色矮人"
+            },
+            {
+              "name":"瞌睡虫墨墨","avatar":"assets/avatars/瞌睡虫墨墨.jpg","role": "小矮人",
+              "desc": "总是打瞌睡的蓝色矮人"
+            },
+            {
+              "name":"爱生气墨墨","avatar":"assets/avatars/爱生气墨墨.jpg","role": "小矮人",
+              "desc": "动不动就生气的紫色矮人"
+            }
+          ]
+        },
+        {
+          "name": "森林入口",
+          "taleName": "《绿野仙踪》",
+          "desc": "从翡翠城向西东出发，沿着一条黄土路走上半日，便到了麦田人家，一望无际的金黄麦浪在风中起伏，视野越过层层麦浪，直抵远方那片墨绿色的辽阔森林——那是翡翠城到森林的必经之路上，最后一片人间烟火。再往前，便是广袤的白森林了。",
+          "quote": "跟着你们一起冒险，可以实现心愿吗？我也要加入！",
+          "hotspot": {
+            "x": 13.5,
+            "y": 83.3
+          },
+          "chars": [
+            {
+              "name":"稻草香","avatar":"assets/avatars/稻草香.jpg","role": "稻草人",
+              "desc": "想要获得聪明的头脑"
+            },
+            {
+              "name":"狮子焰","avatar":"assets/avatars/狮子焰.jpg","role": "胆小狮",
+              "desc": "想要获得无畏的胆魄"
+            }
+          ]
+        },
+        {
+          "name": "远方的国度",
+          "taleName": "《白雪公主》",
+          "desc": "森林的更远处，传闻还有更加繁盛的国度，那里坐落着两座城池。白马墨便是从那边来的——他踏过远方的路，带着一身异域的风尘与故事。只是那两座城究竟叫什么、住着什么样的人，森林里谁也说不清。",
+          "quote": "听说这片森林里住着一位白雪公主，她会是个什么样的人？",
+          "hotspot": {
+            "x": 59.1,
+            "y": 14.4
+          },
+          "chars": [
+            {
+              "name":"白马墨","avatar":"assets/avatars/白马墨.jpg","role": "白马王子",
+              "desc": "被诅咒变成七个小矮人"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "clock-tower",
+      "name": "时间城堡",
+      "tagline": "滴答声中盛开的永恒花海",
+      "desc": "时间城堡是瑰丽王国中时间和秩序的源头，巨大的钟楼永不停歇地报时，是以华丽宫殿、古老钟楼和天鹅湖为标志，孕育着无数浪漫的故事——那些故事随着钟声飘散，又顺着湖水聚拢，等着被路过的人拾起。",
+      "bg": "assets/bg/时间城堡2.jpg",
+      "hotspot": {
+        "x": 78,
+        "y": 78
+      },
+      "subareas": [
+        {
+          "name": "水晶城堡",
+          "desc": "一座由巨大水晶雕琢而成的城堡，璀璨夺目地矗立在时间城堡区域的中心。塔楼上的魔法座钟是整座城的心脏——它的每一圈转动，都链接着每一个子民的生命线。所有人都仰赖着那座钟，却没有人真正知道，如果有一天它停了，会发生什么。",
+          "quote": "你必须在钟声敲响前留下她，否则这一切都将前功尽弃。",
+          "hotspot": {
+            "x": 48,
+            "y": 52.5
+          },
+          "chars": [
+            {
+              "name":"水晶屿","avatar":"assets/avatars/水晶屿.jpg","role": "王子",
+              "desc": "在舞会上与辛德未殇共舞，捡到了水晶鞋"
+            },
+            {
+              "name":"辛德未殇","avatar":"assets/avatars/辛德未殇.jpg","role": "灰姑娘",
+              "desc": "在祈大仙的赐福下，前往舞会"
+            }
+          ],
+          "taleName": "《灰姑娘》"
+        },
+        {
+          "name": "荆棘城堡",
+          "desc": "这座城堡曾因一位美丽公主的存在而熠熠生辉。三个月前，公主突然陷入沉睡，城堡随即被铺天盖地的荆棘缠绕封锁。前来营救的王子们络绎不绝，却无一例外地败退而归，有的甚至没能穿过第一道荆棘墙。如今城堡静默地矗立着，只等一个真正能走到塔楼下的人。",
+          "quote": "无论斩断多少荆棘，我一定会救出你！",
+          "hotspot": {
+            "x": 81.6,
+            "y": 23.9
+          },
+          "chars": [
+            {
+              "name":"沉眠娅","avatar":"assets/avatars/沉眠娅.jpg","role": "睡美人",
+              "desc": "被诅咒应陷入沉睡的公主，突然醒来"
+            },
+            {
+              "name":"爱成忆","avatar":"assets/avatars/爱成忆.jpg","role": "王子",
+              "desc": "爱恋着沉眠娅的王子"
+            },
+            {
+              "name":"纺锤莎","avatar":"assets/avatars/纺锤莎.jpg","role": "大魔法师",
+              "desc": "诅咒沉眠娅陷入沉睡，南星辰的劲敌"
+            }
+          ],
+          "taleName": "《睡美人》"
+        },
+        {
+          "name": "青叶城堡",
+          "desc": "倚着天鹅湖澄澈的碧波，翠叶城堡静静伫立。城堡内即将举办一场选妃舞会，邀请四面八方贵族少女前来赴宴。然而王子却似乎早已心有所属——他在窗边站了许久，目光越过舞池里那些精心打扮的身影，落在天鹅湖边某个熟悉的旧日角落。",
+          "quote": "就是这个女的迷惑了王子，让他背叛了对奥时塔公主的诺言！",
+          "hotspot": {
+            "x": 16.7,
+            "y": 24.8
+          },
+          "chars": [
+            {
+              "name":"弗里影","avatar":"assets/avatars/弗里影.jpg","role": "王子",
+              "desc": "和奥时塔公主定下誓言的王子"
+            }
+          ],
+          "taleName": "《天鹅湖》"
+        },
+        {
+          "name": "精灵之家",
+          "desc": "穿过南方的密林与溪流，一片蘑菇房赫然出现在眼前。赐福仙子们在蘑菇伞盖间轻盈穿梭，翅膀上沾着金色的花粉，偶尔落在某座小屋的窗前，对着里面的小镜子整理头发。踏入此处，便像是跌进了一场永远不会醒来的甜美梦境。",
+          "quote": "祈大仙，今天又去哪里贪玩了？这个月的赐福指标都完成了吗？",
+          "hotspot": {
+            "x": 90.3,
+            "y": 46.7
+          },
+          "chars": [
+            {
+              "name":"南星辰","avatar":"assets/avatars/南星辰.jpg","role": "南方女巫",
+              "desc": "守护着整个南方的时间和秩序"
+            },
+            {
+              "name":"祈大仙","avatar":"assets/avatars/祈大仙.jpg","role": "祝福仙女",
+              "desc": "顽皮的新任小仙子"
+            }
+          ],
+          "taleName": "《灰姑娘》《睡美人》"
+        },
+        {
+          "name": "天鹅湖",
+          "desc": "天鹅湖畔碧波荡漾，无数白天鹅悠然栖息，羽毛如雪，倒影如画。传说在此相遇的人将收获真挚的爱恋，湖水会铭记每一句轻声的誓言。于是湖岸常年有人驻足，盼着一阵风、一只天鹅、一个恰好路过的人。",
+          "quote": "美丽的小姐，您怎么会变成一只天鹅呢？",
+          "hotspot": {
+            "x": 20.9,
+            "y": 38
+          },
+          "chars": [
+            {
+              "name":"奥时塔","avatar":"assets/avatars/奥时塔.jpg","role": "白天鹅公主",
+              "desc": "被克罗魔王诅咒成了白天鹅"
+            },
+            {
+              "name": "克罗魔王",
+              "role": "邪恶魔王",
+              "desc": "前南方女巫的丈夫，现计划夺取晶石"
+            }
+          ],
+          "taleName": "《天鹅湖》"
+        },
+        {
+          "name": "麦田小镇",
+          "desc": "金黄的麦田在风中翻涌成浪，几间农舍散落其间，炊烟与云朵一同缓缓升起。住在那里的人们过着惬意的慢生活——日出时耕种，日落后围坐，日子像麦穗般丰盈而柔软。时间在这片麦田里走得格外轻，仿佛不忍打扰这一方宁静。",
+          "quote": "天啊，那股龙卷风是从哪来的！整栋房子都被吹走了！",
+          "hotspot": {
+            "x": 86.8,
+            "y": 79.8
+          },
+          "chars": [
+            {
+              "name": "水竹婶婶",
+              "role": "桃乐安的婶婶",
+              "desc": "寻找被大风刮走的桃乐安"
+            }
+          ],
+          "taleName": "《绿野仙踪》"
+        },
+        {
+          "name": "辛德未殇的家",
+          "taleName": "《灰姑娘》",
+          "desc": "城堡脚下的居民区里，灰姑娘与妈妈和姐姐挤在一栋旧楼中生活。她包揽了所有家务——生火做饭、洗衣擦地、缝补晾晒。姐姐和妈妈讨论着舞会上的礼服时，她正蹲在灶台前，轻轻吹着那团总也烧不旺的柴火，不过——她是自愿的。",
+          "quote": "辛德未殇，你真的不想去今晚的舞会吗？可是有机会和王子共舞啊。",
+          "hotspot": {
+            "x": 24,
+            "y": 53.9
+          },
+          "chars": [
+            {
+              "name":"辛德未殇","avatar":"assets/avatars/辛德未殇.jpg","role": "身份",
+              "desc": "一句话描述"
+            },
+            {
+              "name": "语妈妈",
+              "role": "灰姑娘的养母",
+              "desc": "照顾辛德未殇的好养母"
+            },
+            {
+              "name": "雪依姐",
+              "role": "灰姑娘的大姐",
+              "desc": "照顾辛德未殇的好姐姐"
+            }
+          ]
+        },
+        {
+          "name": "时空裂隙",
+          "taleName": "《天鹅湖》",
+          "desc": "克罗魔王觊觎晶石已久，却在行动中失手害了自己的女儿奥初莉——她坠入时空裂隙，再无踪影。原南方女巫沐清莲击碎晶石，毅然踏入裂隙，只为找回女儿。从此母女双双消失在时间乱流之中，无人知晓她们究竟去往了何处。",
+          "quote": "我的女儿，无论花多少年，哪怕耗尽我自己，我也一定会找到你。",
+          "hotspot": {
+            "x": 39.4,
+            "y": 15
+          },
+          "chars": [
+            {
+              "name":"奥初莉","avatar":"assets/avatars/奥初莉.jpg","role": "“黑天鹅”",
+              "desc": "原南方女巫和魔王的女儿"
+            },
+            {
+              "name": "沐清莲",
+              "role": "原南方女巫",
+              "desc": "严格遵守时间和秩序，伟大的女巫"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heart-garden",
+      "name": "梦境镇",
+      "tagline": "推崇魔法，有着奇思妙想的浪漫小镇",
+      "desc": "这是一片魔法与梦境交织的奇妙浪漫小镇，茶会飘香、气球浮满天空、红心城堡璀璨，不管是平民还是贵族，都使用魔法改善生活。可这一切的美好，究竟是梦境还是现实？虚实之间，一场漫长的博弈从未停歇。梦醒之后还剩什么，没有人问过，也无人敢答。",
+      "bg": "assets/bg/梦境镇2.jpg",
+      "hotspot": {
+        "x": 13.5,
+        "y": 62.8
+      },
+      "subareas": [
+        {
+          "name": "疯帽沙的茶会",
+          "taleName": "《爱丽丝梦游仙境》",
+          "desc": "玥皇后授意下，一场永不停歇的茶会在小镇深处昼夜不息地流转。\n唯有身怀魔法之人，才能寻得那张隐匿于光影之间的入场门票。\n茶香袅袅，笑语不断，可谁也不知道那扇门后，究竟是一场盛宴，还是一个圈套。",
+          "quote": "爱丽桐小姐，能有幸邀您共舞一曲吗？",
+          "hotspot": {
+            "x": 40.5,
+            "y": 47
+          },
+          "chars": [
+            {
+              "name":"疯帽沙","avatar":"assets/avatars/疯帽沙.jpg","role": "茶会的主人",
+              "desc": "玥皇后的亲信"
+            }
+          ]
+        },
+        {
+          "name": "红心城堡",
+          "taleName": "《爱丽丝梦游仙境》",
+          "desc": "一座以巨大红心为标志的城堡巍然矗立，前方环绕着层层叠叠的迷宫花园。\n扑克士兵手持铁锹与喷壶，在绿篱间忙碌地栽种着成片的红玫瑰。\n花瓣红得像滴落的蜡，每一朵都修剪得整齐划一——仿佛这座花园里，容不下任何一朵长歪的花。",
+          "quote": "我会为你编织一场盛大的梦境，让我们在梦中，再相见。",
+          "hotspot": {
+            "x": 22.5,
+            "y": 29.3
+          },
+          "chars": [
+            {
+              "name":"玥皇后","avatar":"assets/avatars/玥皇后.jpg","role": "梦境镇管理者",
+              "desc": "外冷内热的好皇后，常被人误解"
+            },
+            {
+              "name":"柴郡昇","avatar":"assets/avatars/柴郡昇.jpg","role": "魔法猫妖",
+              "desc": "玥皇后的协助者，万事通晓"
+            },
+            {
+              "name":"海木匠","avatar":"assets/avatars/海木匠.jpg","role": "木匠",
+              "desc": "被玥皇后带走建造巨大的雕像"
+            }
+          ]
+        },
+        {
+          "name": "烛光城堡",
+          "taleName": "《美女与野兽》",
+          "desc": "梦境镇远处矗立着一座金碧辉煌的城堡，那是贝儿公主生活的地方。\n传说她与一只野兽同住，城堡里时常传出低沉的吼声，从此再无人敢靠近。\n阳光洒在镀金的塔尖上，却照不进那些紧闭的窗——谁也不知道那扇门后，究竟是囚笼，还是归宿。",
+          "quote": "迷宫的出口，是另一个入口。",
+          "hotspot": {
+            "x": 82,
+            "y": 30.7
+          },
+          "chars": [
+            {
+              "name":"贝儿念","avatar":"assets/avatars/贝儿念.jpg","role": "公主",
+              "desc": "唯一接纳野兽断的公主"
+            },
+            {
+              "name":"野兽断","avatar":"assets/avatars/野兽断.jpg","role": "野兽",
+              "desc": "被诅咒变成野兽的国王"
+            }
+          ]
+        },
+        {
+          "name": "魔法小镇",
+          "taleName": "《爱丽丝梦游仙境》",
+          "desc": "一座在玥皇后直接管辖下的小镇，处处流淌着魔法的痕迹，生活被巧妙地改善着。\n空中漂浮着各式各样的魔法道具——自转的水壶、自动晾晒的衣物、会指路的灯笼。\n整座镇子像一场永远不会醒来的奇妙遐思，连风里都带着若有若无的魔力微光。",
+          "quote": "兔子先生，你的怀表掉啦！",
+          "hotspot": {
+            "x": 24.3,
+            "y": 79.5
+          },
+          "chars": [
+            {
+              "name":"爱丽桐","avatar":"assets/avatars/爱丽桐.jpg","role": "喜欢做梦的女孩",
+              "desc": "因为要还萧月兔的怀表，参与了茶会"
+            },
+            {
+              "name": "萧月兔",
+              "role": "兔子侍卫",
+              "desc": "奉女王命令，给爱丽桐引去茶会"
+            }
+          ]
+        },
+        {
+          "name": "贫民窟",
+          "taleName": "《红舞鞋》",
+          "desc": "梦境镇的边缘有一片不受管辖的混乱地带，土地贫瘠，人们常年吃不饱饭。\n村民们愚昧而虔诚，将那位手握粮食分配权的村长奉若神明。\n没有人敢质疑他的命令，因为质疑的人，早已在下一场“祭祀”中消失了。",
+          "quote": "既然停不下舞蹈，那就把腿砍掉吧。",
+          "hotspot": {
+            "x": 92.9,
+            "y": 49.3
+          },
+          "chars": [
+            {
+              "name":"红舞冥","avatar":"assets/avatars/红舞冥.jpg","role": "爱跳舞的女孩",
+              "desc": "穿上了一双停不下舞蹈的红舞鞋"
+            },
+            {
+              "name": "扎特村长",
+              "role": "原西方巫师",
+              "desc": "误入歧途的原巫师莫法师"
+            },
+            {
+              "name": "飞博士",
+              "role": "邪恶研究员",
+              "desc": "和扎特村长合作，研究各种邪恶道具"
+            }
+          ]
+        },
+        {
+          "name": "泷变形的居所",
+          "taleName": "《青蛙王子》《美女与野兽》",
+          "desc": "梦境镇平民区的巷弄深处，住着一位神龙见首不见尾的西方女巫。\n挚友被害后，她为追查真相而修习黑魔法，最终化身为令人忌惮的诅咒女巫。\n她极少现身于人前，只在深夜的窗口透出一缕幽绿的光，像是在等一个永远不会回来的人。",
+          "quote": "凭什么他们的人生顺风顺水，而我的挚友却再也回不来了？",
+          "hotspot": {
+            "x": 85,
+            "y": 79.5
+          },
+          "chars": [
+            {
+              "name":"泷变形","avatar":"assets/avatars/泷变形.jpg","role": "西方女巫",
+              "desc": "被黑魔法影响的心性的人，活在忏悔中"
+            }
+          ]
+        },
+        {
+          "name": "遥远的城邦",
+          "taleName": "《青蛙王子》《美女与野兽》",
+          "desc": "比梦境镇更遥远的土地上，散布着多个王国，其中一个国家的人们热爱举办流光溢彩的社交舞会。另一个国家则新王刚刚登基。还有一个国家，有一位英俊的王子，但是他似乎变成了青蛙……",
+          "quote": "我会帮你找回所有遗失的记忆。等你都想起来了，我再认认真真向你求一次婚。",
+          "hotspot": {
+            "x": 52.4,
+            "y": 29.6
+          },
+          "chars": [
+            {
+              "name":"青蛙玥","avatar":"assets/avatars/青蛙玥.jpg","role": "青蛙王子",
+              "desc": "曾被诅咒成青蛙，后来丢失了记忆"
+            },
+            {
+              "name":"咲舞公主","avatar":"assets/avatars/咲舞公主.jpg","role": "小公主",
+              "desc": "对青蛙玥一见钟情，带着他游历四方"
+            },
+            {
+              "name": "辰王",
+              "role": "身份",
+              "desc": "爱好社交舞会的王，唯一的公主是咲舞"
+            },
+            {
+              "name":"断新王","avatar":"assets/avatars/断新王.jpg","role": "另一座城的国王",
+              "desc": "没有纷争的安宁的王国"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "frost-throne",
+      "name": "折光花丛",
+      "tagline": "精灵在城外的栖居之所",
+      "desc": "精灵们的栖居地，一个充满着奇遇的区域，也是进入瑰丽王国的必经之路，这里有着奇异的巨大花朵，也有着建在巨树上的树屋。在奥兹留的交代下，花之国的精灵族，拇指心和花花风等迷你精灵担当起了把关新进入瑰丽王国的外来者的职责。",
+      "bg": "assets/bg/折光花丛2.jpg",
+      "hotspot": {
+        "x": 32.8,
+        "y": 93.4
+      },
+      "subareas": [
+        {
+          "name": "树屋",
+          "taleName": "《拇指姑娘》《杰克与魔豆》《匹诺曹》",
+          "desc": "一根神奇的豆茎冲破泥土，直入云霄，托起一座栖于巨树半空的树屋。住在树屋里的人，每天醒来最先看到的是铺满天际的云海，偶尔有飞鸟掠过，翅膀几乎能扫到窗沿。",
+          "quote": "这里离天太近了，近到让人觉得，只要踮起脚尖，就能把云朵摘下来别在发间。",
+          "hotspot": {
+            "x": 56.1,
+            "y": 19.8
+          },
+          "chars": [
+            {
+              "name":"花花风","avatar":"assets/avatars/花花风.jpg","role": "花之国国王",
+              "desc": "拇指大的花精灵，统领着精灵一族"
+            },
+            {
+              "name":"杰克宇","avatar":"assets/avatars/杰克宇.jpg","role": "向往天空的冒险家",
+              "desc": "熟练掌控魔豆的天空行者"
+            },
+            {
+              "name":"匹佑曹","avatar":"assets/avatars/匹佑曹.jpg","role": "木偶",
+              "desc": "想要用魔豆救回自己被玥皇后抓走的父亲"
+            },
+            {
+              "name":"花魔豆","avatar":"assets/avatars/花魔豆.jpg","role": "魔豆精灵",
+              "desc": "培育魔豆的精灵"
+            }
+          ]
+        },
+        {
+          "name": "秘语树林",
+          "taleName": "一切开始的地方",
+          "desc": "奇异花丛之外，生长着一片不起眼的小树林。树木不算高大，枝叶却格外繁密，阳光从叶隙间漏下来，在地上碎成一片晃动的光斑。巧心和纽扣便是降落在这片小树林里。",
+          "quote": "看来我们顺利抵达了，这会是一个怎样的世界呢？",
+          "hotspot": {
+            "x": 9.6,
+            "y": 40.2
+          },
+          "chars": [
+            {
+              "name":"巧心","avatar":"assets/avatars/巧心.jpg","role": "399任法则之神",
+              "desc": "为了解救黑光危机，来到这里"
+            },
+            {
+              "name":"纽扣","avatar":"assets/avatars/纽扣.jpg","role": "巧心身边神秘的猫",
+              "desc": "陪伴在巧心身边，始终为她指明前路"
+            }
+          ]
+        },
+        {
+          "name": "奇异花丛",
+          "taleName": "《拇指姑娘》",
+          "desc": "通往翡翠城的必经之路上，盛开着一片巨大的奇异花丛。花丛深处，栖息着成群的精灵。这里本是一道欢迎来者的美丽风景，然而如今，在奥兹国王的严令之下，花丛外围已竖起无形的屏障——任何外来者，都不得踏足半步。",
+          "quote": "现在的瑰丽王国不欢迎任何外来者，没有角色者只能请回了",
+          "hotspot": {
+            "x": 65.2,
+            "y": 77.8
+          },
+          "chars": [
+            {
+              "name":"拇指心","avatar":"assets/avatars/拇指心.jpg","role": "拇指姑娘",
+              "desc": "嫁给花之国国王，变成精灵的女孩"
+            },
+            {
+              "name":"花魔豆","avatar":"assets/avatars/花魔豆.jpg","role": "魔豆精灵",
+              "desc": "常年栖息在树下，在叶子里睡觉"
+            }
+          ]
+        },
+        {
+          "name": "远方的翡翠城",
+          "taleName": "《绿野仙踪》",
+          "desc": "在瑰丽王国的入口处，有一道独特的风景线——无论你站在豆茎撑起的半空树屋上，还是藏在精灵嬉戏的奇异花丛里，目光所及的远方，永远矗立着那座富丽堂皇的翡翠城。它通体泛着翠色光泽，塔楼巍峨，窗棂闪烁，仿佛是梦境中才有的城池。",
+          "quote": "希望此行一帆风顺",
+          "hotspot": {
+            "x": 79.6,
+            "y": 49.6
+          },
+          "chars": [
+            {
+              "name":"火柴心","avatar":"assets/avatars/火柴心.jpg","role": "卖火柴的小女孩（伪装）",
+              "desc": "准备进城的巧心"
+            },
+            {
+              "name":"纽斯猫","avatar":"assets/avatars/纽斯猫.jpg","role": "穿靴子的猫（伪装）",
+              "desc": "准备进城的纽扣"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+};
+
+
+/* ============================================================
+   状态与渲染
+   ============================================================ */
+let currentRegion = null;
+const $ = id => document.getElementById(id);
+
+function init(){
+  loadDebugData();
+  // 总图背景
+  $("map-world").style.backgroundImage = `url('${WORLD.bg}')`;
+  renderWorldHotspots();
+  buildTransition();
+}
+
+/* 总图热区 */
+function renderWorldHotspots(){
+  const layer = $("map-world");
+  // 清旧
+  layer.querySelectorAll(".hotspot").forEach(n=>n.remove());
+  WORLD.regions.forEach(r=>{
+    const hs = document.createElement("div");
+    hs.className="hotspot";
+    hs.style.left = r.hotspot.x+"%";
+    hs.style.top = r.hotspot.y+"%";
+    hs.innerHTML = `<div class="diamond"></div><div class="label">${r.name}</div>`;
+    hs.onclick = ()=>openRegionModal(r);
+    layer.appendChild(hs);
+  });
+}
+
+/* 区域简介弹窗 */
+function openRegionModal(r){
+  if(dragMode) return;
+  const body = $("modal-body");
+  body.innerHTML = `
+    <div class="m-title">${r.name}</div>
+    <div class="m-tag">${r.tagline}</div>
+    <div class="m-desc">${r.desc}</div>
+    <div class="m-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="enterRegion('${r.id}')">进入此境 ›</button>
+    </div>`;
+  $("modal-mask").classList.add("show");
+}
+function closeModal(){
+  $("modal-mask").classList.remove("show");
+}
+function closeModalBg(e){
+  if(e.target.id==="modal-mask") closeModal();
+}
+
+/* 进入子图（带转场动效） */
+function enterRegion(id){
+  const r = WORLD.regions.find(x=>x.id===id);
+  if(!r) return;
+  closeModal();
+  playTransition(()=>{
+    currentRegion = r;
+    // 子图背景
+    const layer = $("map-region");
+    layer.className = "map-layer" + (r.extraClass?(" "+r.extraClass):"");
+    if(r.bg){
+      layer.style.backgroundImage = `url('${r.bg}')`;
+    } else {
+      layer.style.backgroundImage = "none";
+    }
+    renderRegionHotspots(r);
+    // 切换显示
+    $("map-world").classList.remove("active");
+    layer.classList.add("active");
+    // 顶栏面包屑
+    $("crumb-world").textContent = "总图";
+    $("crumb-world").style.cursor="pointer";
+    $("crumb-world").onclick = goWorld;
+    $("crumb-sep").style.display="inline";
+    $("crumb-region").textContent = r.name;
+    $("back-btn").classList.add("show");
+    document.body.classList.add("in-region");
+    closeSubPanel();
+    refreshDebugIfOpen();
+    rebindDragIfActive();
+  });
+}
+
+/* 子图热区 */
+function renderRegionHotspots(r){
+  const layer = $("map-region");
+  layer.querySelectorAll(".hotspot").forEach(n=>n.remove());
+  r.subareas.forEach((s,i)=>{
+    const hs = document.createElement("div");
+    hs.className="hotspot";
+    hs.style.left = s.hotspot.x+"%";
+    hs.style.top = s.hotspot.y+"%";
+    hs.innerHTML = `<div class="diamond" style="background:#fff;box-shadow:0 0 0 4px rgba(255,255,255,.25),0 0 20px rgba(255,255,255,.6)"></div><div class="label">${s.name}</div>`;
+    hs.onclick = ()=>openSubPanel(r,s,i);
+    layer.appendChild(hs);
+  });
+}
+
+/* 子区详情面板 */
+function openSubPanel(r,s,idx){
+  if(dragMode) return;
+  $("sp-title").textContent = s.name;
+  $("sp-tag").textContent = s.taleName || r.name;
+  $("sp-desc").innerHTML = s.desc + (s.quote?`<div class="quote">「 ${s.quote} 」</div>`:"");
+  renderChars(r.id, idx, s.chars);
+  $("sub-panel").classList.add("show");
+}
+function closeSubPanel(){
+  $("sub-panel").classList.remove("show");
+}
+
+/* ============ 头像存储：池化去重 ============
+   - avatarPool:{fp} → 存真实 base64（全应用只存一份）
+   - avatar:{rid}:{sidx}:{i} → 存指纹 fp（短字符串引用）
+   - 读取时若角色 key 的值是 data:image/ 开头，视作旧数据，直接用并后台迁移
+   ================================================================== */
+function avatarFingerprint(dataUrl){
+  // 轻量指纹：长度 + 末尾 32 字符。base64 内容唯一，足够区分不同图
+  const tail = dataUrl.slice(-32);
+  return dataUrl.length.toString(36) + '_' + tail;
+}
+function getAvatarData(key){
+  const v = localStorage.getItem(key);
+  if(!v) return null;
+  if(v.indexOf('data:image/') === 0) return v;          // 旧格式直接用
+  if(v.indexOf('pool:') === 0){
+    const fp = v.slice(5);
+    return localStorage.getItem('avatarPool:'+fp);     // 新格式：池查表
+  }
+  return null;
+}
+function setAvatarData(key, dataUrl){
+  const fp = avatarFingerprint(dataUrl);
+  const poolKey = 'avatarPool:'+fp;
+  // 池里没存过才写入，避免重复
+  if(!localStorage.getItem(poolKey)){
+    try{ localStorage.setItem(poolKey, dataUrl); }
+    catch(err){ return false; }                          // 池写入失败（配额不足）
+  }
+  // 角色 key 只存短引用
+  try{ localStorage.setItem(key, 'pool:'+fp); }
+  catch(err){ return false; }
+  return true;
+}
+function removeAvatarData(key){
+  const v = localStorage.getItem(key);
+  localStorage.removeItem(key);
+  // 池里数据不删——可能还有别的角色复用
+  // 想清理孤儿可以等下次启动时 sweepAvatarPool() 扫
+}
+
+/* 角色卡片：仅展示头像与信息，头像管理在调试面板
+   fallback 优先级：localStorage 自定义 > WORLD.avatar 默认头像 > 默认菱形 */
+function renderChars(rid, sidx, chars){
+  const grid = $("char-grid");
+  grid.innerHTML="";
+  const region = WORLD.regions.find(r=>r.id===rid);
+  const sub = region && region.subareas && region.subareas[sidx];
+  chars.forEach((c,i)=>{
+    const key = `avatar:${rid}:${sidx}:${i}`;
+    const saved = getAvatarData(key);
+    const worldAvatar = c.avatar || null;  // 数据里预置的默认头像路径
+    const finalAvatar = saved || worldAvatar;
+    const initial = (c.name||"?").slice(-1);  // 取名最后一字，更有意境
+    const card = document.createElement("div");
+    card.className="char-card";
+    card.innerHTML = `
+      <div class="avatar-wrap">
+        ${finalAvatar ? `<img src="${finalAvatar}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><div class="avatar-ph" style="display:none">${initial}</div>` : `<div class="avatar-ph">${initial}</div>`}
+      </div>
+      <div class="char-name">${c.name}</div>
+      <div class="char-role">${c.role}<br><span style="opacity:.6">${c.desc}</span></div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+/* 调试面板：上传角色头像 */
+function dbgUploadAvatar(rid, sidx, cidx, input){
+  const f = input.files[0];
+  if(!f) return;
+  if(f.size > 8*1024*1024){ toast("图片过大，请选 8MB 以内的图片"); return; }
+  const reader = new FileReader();
+  reader.onload = ev=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const SIZE = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = SIZE; canvas.height = SIZE;
+      const ctx = canvas.getContext('2d');
+      const min = Math.min(img.width, img.height);
+      const sx = (img.width - min) / 2;
+      const sy = (img.height - min) / 2;
+      ctx.drawImage(img, sx, sy, min, min, 0, 0, SIZE, SIZE);
+      let dataUrl;
+      try{ dataUrl = canvas.toDataURL('image/jpeg', 0.85); }
+      catch(err){ toast("图片解码失败，请换一张"); return; }
+      const key = `avatar:${rid}:${sidx}:${cidx}`;
+      const ok = setAvatarData(key, dataUrl);
+      if(ok){
+        sweepAvatarPool();
+        toast("头像已更新");
+        refreshDebugIfOpen();
+        // 同步刷新子区面板（若打开）
+        if(currentRegion && currentRegion.id === rid){
+          const rp = $("sub-panel");
+          if(rp.classList.contains("show")){
+            // 保持当前展开的子区一致
+          }
+        }
+      }else{
+        console.error('avatar save failed');
+        toast("存储空间不足，请先移除其他头像再试");
+      }
+    };
+    img.onerror = ()=>{ toast("图片解码失败，请换一张"); };
+    img.src = ev.target.result;
+  };
+  reader.onerror = ()=>{ toast("文件读取失败，请重试"); };
+  reader.readAsDataURL(f);
+}
+
+/* 调试面板：移除角色头像 */
+function dbgRemoveAvatar(rid, sidx, cidx){
+  if(!confirm('移除该角色头像？')) return;
+  removeAvatarData(`avatar:${rid}:${sidx}:${cidx}`);
+  sweepAvatarPool();
+  toast("头像已移除");
+  refreshDebugIfOpen();
+}
+
+/* 扫描池中孤儿：没有任何角色引用的 pool 条目直接删掉 */
+function sweepAvatarPool(){
+  const usedFps = new Set();
+  for(let i=0;i<localStorage.length;i++){
+    const k = localStorage.key(i);
+    if(!k) continue;
+    if(k.indexOf('avatar:') === 0){
+      const v = localStorage.getItem(k);
+      if(v && v.indexOf('pool:') === 0) usedFps.add(v.slice(5));
+    }
+  }
+  const orphans = [];
+  for(let i=localStorage.length-1;i>=0;i--){
+    const k = localStorage.key(i);
+    if(!k) continue;
+    if(k.indexOf('avatarPool:') === 0){
+      const fp = k.slice(11);
+      if(!usedFps.has(fp)) orphans.push(k);
+    }
+  }
+  orphans.forEach(k=>{ try{ localStorage.removeItem(k); }catch(e){} });
+  return orphans.length;
+}
+
+/* 返回总图 */
+function goWorld(){
+  playTransition(()=>{
+    currentRegion = null;
+    $("map-region").classList.remove("active");
+    $("map-world").classList.add("active");
+    $("crumb-sep").style.display="none";
+    $("crumb-region").textContent="";
+    $("crumb-world").style.cursor="default";
+    $("crumb-world").onclick=null;
+    $("back-btn").classList.remove("show");
+    document.body.classList.remove("in-region");
+    closeSubPanel();
+    refreshDebugIfOpen();
+    rebindDragIfActive();
+  });
+}
+
+/* ============================================================
+   转场动效：菱形扩散
+   ============================================================ */
+function buildTransition(){
+  const c = $("rhombs");
+  let html="";
+  for(let i=0;i<8;i++){
+    const size = 80 + i*90;
+    const delay = i*0.08;
+    html += `<div class="rh" style="width:${size}px;height:${size}px;animation-delay:${delay}s"></div>`;
+  }
+  c.innerHTML = html;
+}
+function playTransition(done){
+  const t = $("transition");
+  t.classList.add("run");
+  setTimeout(()=>{
+    if(typeof done==="function") done();
+  }, 480);
+  setTimeout(()=>{
+    t.classList.remove("run");
+  }, 1100);
+}
+
+/* 提示 */
+let toastTimer=null;
+function toast(msg){
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>t.classList.remove("show"), 2200);
+}
+
+/* ============================================================
+   调试模式（说"隐藏"即可去掉整段）
+   ============================================================ */
+/* === 版本模式开关 ===
+   true  = 发布版：所有调试入口关闭（右下角提示、Ctrl+Shift+D、URL ?debug=1 全部失效）
+   false = 测试版：所有调试入口打开，方便内部调试
+   注意：无论哪个模式，localStorage.debug:world 调试数据都原样保留，绝不清理
+   切换版本只需改下面这一个值 === */
+const RELEASE_MODE = true;
+const DEBUG_KEY = 'debug:world';
+let dragMode = false;
+let dragTarget = null;
+let dragCtx = null;
+
+function refreshDebugIfOpen(){
+  if($('debug-panel').classList.contains('show')) renderDebugPanel();
+}
+function toggleDebug(force){
+  const p = $('debug-panel');
+  const show = force!==undefined ? force : !p.classList.contains('show');
+  p.classList.toggle('show', show);
+  document.body.classList.toggle('debug-open', show);
+  if(show){ localStorage.setItem('debug:enabled','1'); renderDebugPanel(); }
+  else { localStorage.removeItem('debug:enabled'); toggleDragMode(false); }
+}
+function loadDebugData(){
+  try{
+    const raw = localStorage.getItem(DEBUG_KEY);
+    if(!raw) return;
+    const data = JSON.parse(raw);
+    if(data.bg) WORLD.bg = data.bg;
+    data.regions.forEach((r,i)=>{ if(WORLD.regions[i]) Object.assign(WORLD.regions[i], r); });
+  }catch(e){ console.warn('debug load fail', e); }
+}
+function saveDebugData(){
+  const slim = {
+    bg: WORLD.bg,
+    regions: WORLD.regions.map(r=>({
+      id:r.id, name:r.name, tagline:r.tagline, desc:r.desc, bg:r.bg, extraClass:r.extraClass,
+      hotspot:{x:r.hotspot.x, y:r.hotspot.y},
+      subareas: r.subareas.map(s=>({
+        name:s.name, taleName:s.taleName, desc:s.desc, quote:s.quote, hotspot:{x:s.hotspot.x, y:s.hotspot.y},
+        chars: s.chars.map(c=>({name:c.name, role:c.role, desc:c.desc}))
+      }))
+    }))
+  };
+  localStorage.setItem(DEBUG_KEY, JSON.stringify(slim));
+}
+function resetDebug(){
+  if(!confirm('确定重置所有调试数据并刷新？')) return;
+  localStorage.removeItem(DEBUG_KEY);
+  location.reload();
+}
+function renderDebugPanel(){
+  const body = $('dp-body');
+  let html = '';
+  if(!currentRegion){
+    html += `<div class="dp-sec"><div class="dp-sec-title">总图</div>
+      <div class="dp-field"><label>总图背景图路径</label><input value="${esc(WORLD.bg||'')}" onchange="updWorldBg(this.value)"></div>
+    </div>`;
+  }
+  if(currentRegion){
+    html += renderRegionEditor(currentRegion, WORLD.regions.indexOf(currentRegion), true);
+  } else {
+    WORLD.regions.forEach((r,i)=>{ html += renderRegionEditor(r, i, false); });
+  }
+  body.innerHTML = html;
+}
+function renderRegionEditor(r, ridx, expanded){
+  let html = `<div class="dp-sec">
+    <div class="dp-sec-title">区域 #${ridx+1} · ${esc(r.name)}</div>
+    <div class="dp-field"><label>名称</label><input value="${esc(r.name)}" onchange="updRegion(${ridx},'name',this.value)"></div>
+    <div class="dp-field"><label>标语</label><input value="${esc(r.tagline)}" onchange="updRegion(${ridx},'tagline',this.value)"></div>
+    <div class="dp-field"><label>描述</label><textarea onchange="updRegion(${ridx},'desc',this.value)">${esc(r.desc)}</textarea></div>
+    <div class="dp-field"><label>背景图路径（留空用CSS背景）</label><input value="${esc(r.bg||'')}" onchange="updRegion(${ridx},'bg',this.value||null)"></div>
+    <div class="dp-row">
+      <div class="dp-field"><label>热区 X(%)</label><input type="number" min="0" max="100" step="0.5" value="${r.hotspot.x}" onchange="updRegion(${ridx},'hx',parseFloat(this.value))"></div>
+      <div class="dp-field"><label>热区 Y(%)</label><input type="number" min="0" max="100" step="0.5" value="${r.hotspot.y}" onchange="updRegion(${ridx},'hy',parseFloat(this.value))"></div>
+    </div>`;
+  if(expanded){
+    r.subareas.forEach((s,sidx)=>{ html += renderSubareaEditor(ridx, sidx, s); });
+    html += `<button class="dp-add" onclick="addSubarea(${ridx})">+ 新增子区</button>`;
+  } else {
+    html += `<div style="font-size:11px;color:rgba(255,255,255,.4);margin-top:6px">进入此区域后可编辑 ${r.subareas.length} 个子区</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+function renderSubareaEditor(ridx, sidx, s){
+  let html = `<div class="dp-card">
+    <div class="dp-card-title">子区 #${sidx+1} · ${esc(s.name)}<span class="dp-del" onclick="delSubarea(${ridx},${sidx})">删除</span></div>
+    <div class="dp-field"><label>名称</label><input value="${esc(s.name)}" onchange="updSub(${ridx},${sidx},'name',this.value)"></div>
+    <div class="dp-field"><label>童话名（显示在子区面板顶部）</label><input value="${esc(s.taleName||'')}" onchange="updSub(${ridx},${sidx},'taleName',this.value)"></div>
+    <div class="dp-field"><label>描述</label><textarea onchange="updSub(${ridx},${sidx},'desc',this.value)">${esc(s.desc)}</textarea></div>
+    <div class="dp-field"><label>引言</label><input value="${esc(s.quote||'')}" onchange="updSub(${ridx},${sidx},'quote',this.value)"></div>
+    <div class="dp-row">
+      <div class="dp-field"><label>热区 X(%)</label><input type="number" min="0" max="100" step="0.5" value="${s.hotspot.x}" onchange="updSub(${ridx},${sidx},'hx',parseFloat(this.value))"></div>
+      <div class="dp-field"><label>热区 Y(%)</label><input type="number" min="0" max="100" step="0.5" value="${s.hotspot.y}" onchange="updSub(${ridx},${sidx},'hy',parseFloat(this.value))"></div>
+    </div>`;
+  s.chars.forEach((c,cidx)=>{
+    const r = WORLD.regions[ridx];
+    const rid = r.id;
+    const avatarKey = `avatar:${rid}:${sidx}:${cidx}`;
+    const savedAvatar = getAvatarData(avatarKey);
+    const worldAvatar = c.avatar || null;
+    const displayAvatar = savedAvatar || worldAvatar;
+    const initial = (c.name||"?").slice(-1);
+    const hasCustom = !!savedAvatar;  // 用户在 localStorage 自定义的才算"已上传"
+    html += `<div class="dp-card" style="margin:6px 0">
+      <div class="dp-card-title">角色 #${cidx+1} · ${esc(c.name||'')}<span class="dp-del" onclick="delChar(${ridx},${sidx},${cidx})">删除</span></div>
+      <div class="dp-field">
+        <label>头像${worldAvatar && !savedAvatar ? '（默认）' : ''}</label>
+        <div class="dp-avatar-row">
+          <div class="dp-avatar-thumb">
+            ${displayAvatar ? `<img src="${displayAvatar}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"><span class="dp-avatar-ph" style="display:none">${initial}</span>` : `<span class="dp-avatar-ph">${initial}</span>`}
+          </div>
+          <div class="dp-avatar-ops">
+            <label class="dp-btn" style="cursor:pointer">${hasCustom?'更换':'上传'}
+              <input type="file" accept="image/*" style="display:none" onchange="dbgUploadAvatar('${rid}',${sidx},${cidx},this)">
+            </label>
+            ${hasCustom?`<button class="dp-btn" onclick="dbgRemoveAvatar('${rid}',${sidx},${cidx})">移除</button>`:''}
+          </div>
+        </div>
+      </div>
+      <div class="dp-field"><label>名字</label><input value="${esc(c.name)}" onchange="updChar(${ridx},${sidx},${cidx},'name',this.value)"></div>
+      <div class="dp-field"><label>身份</label><input value="${esc(c.role)}" onchange="updChar(${ridx},${sidx},${cidx},'role',this.value)"></div>
+      <div class="dp-field"><label>一句话描述</label><input value="${esc(c.desc)}" onchange="updChar(${ridx},${sidx},${cidx},'desc',this.value)"></div>
+    </div>`;
+  });
+  html += `<button class="dp-add" onclick="addChar(${ridx},${sidx})">+ 新增角色</button>`;
+  html += `</div>`;
+  return html;
+}
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function updWorldBg(v){ WORLD.bg = v; saveDebugData(); $('map-world').style.backgroundImage = `url('${WORLD.bg}')`; }
+function updRegion(ridx, field, val){
+  const r = WORLD.regions[ridx];
+  if(field==='hx') r.hotspot.x = val;
+  else if(field==='hy') r.hotspot.y = val;
+  else if(field==='bg'){ r.bg = val; if(currentRegion && currentRegion.id===r.id) updateRegionBg(); }
+  else r[field] = val;
+  saveDebugData();
+  if(currentRegion && currentRegion.id===r.id) renderRegionHotspots(currentRegion); else renderWorldHotspots();
+  rebindDragIfActive();
+}
+function updateRegionBg(){
+  const layer = $('map-region');
+  if(currentRegion.bg) layer.style.backgroundImage = `url('${currentRegion.bg}')`;
+  else layer.style.backgroundImage = 'none';
+}
+function updSub(ridx, sidx, field, val){
+  const s = WORLD.regions[ridx].subareas[sidx];
+  if(field==='hx') s.hotspot.x = val;
+  else if(field==='hy') s.hotspot.y = val;
+  else s[field] = val;
+  saveDebugData();
+  if(currentRegion && WORLD.regions[ridx].id===currentRegion.id) renderRegionHotspots(currentRegion);
+  rebindDragIfActive();
+}
+function updChar(ridx,sidx,cidx,field,val){
+  WORLD.regions[ridx].subareas[sidx].chars[cidx][field] = val;
+  saveDebugData();
+}
+function addSubarea(ridx){
+  WORLD.regions[ridx].subareas.push({name:"新子区",taleName:"新子区",desc:"描述",quote:"",hotspot:{x:50,y:50},chars:[]});
+  saveDebugData();
+  if(currentRegion && WORLD.regions[ridx].id===currentRegion.id) renderRegionHotspots(currentRegion);
+  refreshDebugIfOpen();
+  rebindDragIfActive();
+}
+function delSubarea(ridx,sidx){
+  if(!confirm('删除该子区？')) return;
+  WORLD.regions[ridx].subareas.splice(sidx,1);
+  saveDebugData();
+  if(currentRegion && WORLD.regions[ridx].id===currentRegion.id) renderRegionHotspots(currentRegion);
+  closeSubPanel();
+  refreshDebugIfOpen();
+  rebindDragIfActive();
+}
+function addChar(ridx,sidx){
+  WORLD.regions[ridx].subareas[sidx].chars.push({name:"新角色",role:"身份",desc:"一句话描述"});
+  saveDebugData();
+  refreshDebugIfOpen();
+}
+function delChar(ridx,sidx,cidx){
+  if(!confirm('删除该角色？')) return;
+  WORLD.regions[ridx].subareas[sidx].chars.splice(cidx,1);
+  saveDebugData();
+  refreshDebugIfOpen();
+}
+
+/* 位置调试：拖拽热区 */
+function toggleDragMode(force){
+  dragMode = force!==undefined ? force : !dragMode;
+  document.body.classList.toggle('drag-mode', dragMode);
+  const btn = $('btn-drag');
+  btn.classList.toggle('active', dragMode);
+  btn.textContent = dragMode ? '位置调试 · 开' : '位置调试';
+  if(dragMode){ bindDrag(); toast('位置调试已开启，可直接拖动热区'); }
+  else { unbindDrag(); }
+}
+function rebindDragIfActive(){ if(dragMode){ unbindDrag(); bindDrag(); } }
+function bindDrag(){
+  document.querySelectorAll('.hotspot').forEach(hs=>{
+    const handler = (e)=>{
+      e.preventDefault(); e.stopPropagation();
+      const layer = hs.parentElement;
+      const rect = layer.getBoundingClientRect();
+      const isSub = !!currentRegion;
+      const allHs = Array.from(layer.querySelectorAll('.hotspot'));
+      const hidx = allHs.indexOf(hs);
+      dragTarget = hs;
+      dragCtx = isSub ? {type:'sub', ridx: WORLD.regions.indexOf(currentRegion), sidx: hidx}
+                      : {type:'region', ridx: hidx};
+      const move = (ev)=>{
+        const cx = ev.touches?ev.touches[0].clientX:ev.clientX;
+        const cy = ev.touches?ev.touches[0].clientY:ev.clientY;
+        const px = cx - rect.left, py = cy - rect.top;
+        let x = Math.max(2, Math.min(98, px/rect.width*100));
+        let y = Math.max(2, Math.min(98, py/rect.height*100));
+        hs.style.left = x+'%'; hs.style.top = y+'%';
+        hs.classList.add('dragging');
+        const tip = $('coord-tip');
+        tip.textContent = x.toFixed(1)+'% , '+y.toFixed(1)+'%';
+        tip.style.left = (cx+12)+'px';
+        tip.style.top = (cy-30)+'px';
+        tip.classList.add('show');
+        if(dragCtx.type==='region'){
+          WORLD.regions[dragCtx.ridx].hotspot.x = +x.toFixed(1);
+          WORLD.regions[dragCtx.ridx].hotspot.y = +y.toFixed(1);
+        } else {
+          WORLD.regions[dragCtx.ridx].subareas[dragCtx.sidx].hotspot.x = +x.toFixed(1);
+          WORLD.regions[dragCtx.ridx].subareas[dragCtx.sidx].hotspot.y = +y.toFixed(1);
+        }
+      };
+      const up = ()=>{
+        document.removeEventListener('mousemove',move);
+        document.removeEventListener('mouseup',up);
+        document.removeEventListener('touchmove',move);
+        document.removeEventListener('touchend',up);
+        if(dragTarget) dragTarget.classList.remove('dragging');
+        $('coord-tip').classList.remove('show');
+        dragTarget = null;
+        saveDebugData();
+        refreshDebugIfOpen();
+      };
+      document.addEventListener('mousemove',move);
+      document.addEventListener('mouseup',up);
+      document.addEventListener('touchmove',move,{passive:false});
+      document.addEventListener('touchend',up);
+    };
+    hs._dbgHandler = handler;
+    hs.addEventListener('mousedown', handler);
+    hs.addEventListener('touchstart', handler, {passive:false});
+  });
+}
+function unbindDrag(){
+  document.querySelectorAll('.hotspot').forEach(hs=>{
+    if(hs._dbgHandler){
+      hs.removeEventListener('mousedown', hs._dbgHandler);
+      hs.removeEventListener('touchstart', hs._dbgHandler);
+    }
+  });
+}
+
+/* 导出 */
+function exportData(){
+  $('dp-export-text').value = 'const WORLD = ' + JSON.stringify(WORLD, null, 2) + ';';
+  $('dp-export').classList.add('show');
+}
+function closeExport(){ $('dp-export').classList.remove('show'); }
+function copyExport(){
+  const t = $('dp-export-text');
+  t.select(); t.setSelectionRange(0, t.value.length);
+  try{ document.execCommand('copy'); toast('已复制到剪贴板'); }catch(e){ toast('复制失败，请手动选择'); }
+}
+
+/* 入口：快捷键 + URL 参数（发布版 RELEASE_MODE=true 时全部失效） */
+document.addEventListener('keydown', e=>{
+  if(!RELEASE_MODE && e.ctrlKey && e.shiftKey && (e.key==='D'||e.key==='d')){ e.preventDefault(); toggleDebug(); }
+});
+if(!RELEASE_MODE && new URLSearchParams(location.search).has('debug')){ toggleDebug(true); }
+
+/* 发布版启动收尾：隐藏右下角提示 + 清理历史残留的开启状态（不动 debug:world 调试数据） */
+if (RELEASE_MODE) {
+  const __hint = document.querySelector('.debug-toggle-hint');
+  if (__hint) __hint.style.display = 'none';
+  if (localStorage.getItem('debug:enabled') === '1') toggleDebug(false);
+}
+
+/* ============ 主题曲：童话刻着你我 ============ */
+/* 歌词数据（来自 童话刻着你我.lrc，时间戳已按 mm:ss.xxx → 秒 正确换算） */
+const LYRICS = [
+  [20.106,"古老的钟声敲响十二下之后"],
+  [25.053,"月光洒满回廊照亮谁的眼眸"],
+  [29.042,"被风吹乱的那一页故事开了头"],
+  [34.786,"阁楼上的尘埃藏着未完的咒"],
+  [39.814,"白森林的风指引着新方向"],
+  [44.761,"北海洋的潮声在耳畔回响"],
+  [49.707,"梦境镇的宴席永远不会散场"],
+  [54.335,"时间城堡里写满不朽的篇章"],
+  [57.286,"时间滴答滴答把章节都打乱"],
+  [64.228,"有人在暗处缝合断掉的线"],
+  [69.096,"真实与谎言在纸页之间纠缠"],
+  [74.043,"告别和重逢都被写成永远"],
+  [78.909,"童话刻着你我你我刻下童话"],
+  [83.855,"在迷路的时空找一个家"],
+  [87.048,"当钟声再次响起当思念不停息"],
+  [93.909,"愿每个漂泊的魂都能被接住啊"],
+  [99.573,"小小的纽扣伴着温热的脚步"],
+  [104.521,"划亮火柴的刹那想起了谁的脸"],
+  [109.468,"高塔上的歌声落在谁的孤独"],
+  [115.293,"猛兽的低吼里藏了一句柔软"],
+  [118.245,"森林深处有盏灯一直为谁点燃"],
+  [124.867,"城堡里的荆棘刺破了谁衣衫"],
+  [129.096,"所有的悲欢都在纸页里流转"],
+  [134.441,"留一抹未完的梦在时光的岸"],
+  [139.308,"红色裙摆惊醒森林的豺狼"],
+  [143.936,"冰冻的湖面倒映不出方向"],
+  [147.686,"带刺的红玫瑰在王座旁绽放"],
+  [153.830,"破碎的水晶鞋还在等待天亮"],
+  [158.776,"回家的路太长你却从不曾忘"],
+  [163.723,"冰冷的躯壳里热血开始流淌"],
+  [168.669,"颤抖的狮子终于学会了坚强"],
+  [174.015,"空心的稻草人也看清了方向"],
+  [176.888,"迎着风我们终将抵达梦的彼方"],
+  [183.909,"钟声终于重合把书页都缝上"],
+  [188.936,"走散的命运回到最初的路上"],
+  [193.802,"曾沉睡的生命带着记忆醒来"],
+  [198.750,"眼角的泪光是为谁而流淌"],
+  [203.697,"童话刻着你我你我刻下童话"],
+  [208.644,"在万千世界里找到一个家"],
+  [213.350,"当钟声永恒响起当故事被传唱"],
+  [218.697,"愿每个迷失的魂都能"],
+  [223.563,"回到被爱的那一页时光"]
+];
+const BGM_AUDIO = $('bgm-audio');
+const MUSIC_BOX = $('music-box');
+const LYRIC_LAYER = $('lyric-layer');
+let bgmPlaying = false;
+let curLyricIdx = -2;
+
+/* 渲染当前一句歌词（仅一句，靠右对齐于播放器左侧） */
+function renderLyric(idx){
+  if(idx < 0){
+    LYRIC_LAYER.classList.remove('show');
+    LYRIC_LAYER.innerHTML = '';
+    return;
+  }
+  LYRIC_LAYER.innerHTML = '<div class="l-cur">'+LYRICS[idx][1]+'</div>';
+  LYRIC_LAYER.classList.add('show');
+}
+
+function updateLyric(){
+  if(!bgmPlaying) return;
+  const t = BGM_AUDIO.currentTime;
+  let idx = -1;
+  for(let i=0;i<LYRICS.length;i++){
+    if(t >= LYRICS[i][0]) idx = i;
+    else break;
+  }
+  if(idx !== curLyricIdx){
+    curLyricIdx = idx;
+    renderLyric(idx);
+  }
+}
+
+function setBgmPlaying(play){
+  bgmPlaying = play;
+  if(play){
+    BGM_AUDIO.play().then(()=>{
+      MUSIC_BOX.classList.add('playing');
+    }).catch(()=>{
+      // 浏览器自动播放策略拦截：等待首次用户交互后再尝试
+      MUSIC_BOX.classList.remove('playing');
+      bgmPlaying = false;
+      waitForFirstInteraction();
+    });
+  } else {
+    BGM_AUDIO.pause();
+    MUSIC_BOX.classList.remove('playing');
+    LYRIC_LAYER.classList.remove('show');
+  }
+  try{ localStorage.setItem('fwc_bgm', play ? '1' : '0'); }catch(e){}
+}
+
+/* 浏览器拦截自动播放时，等用户首次交互后重试 */
+let firstInteractionBound = false;
+function waitForFirstInteraction(){
+  if(firstInteractionBound) return;
+  firstInteractionBound = true;
+  const handler = ()=>{
+    document.removeEventListener('click', handler);
+    document.removeEventListener('touchend', handler);
+    document.removeEventListener('keydown', handler);
+    // 用户没主动关过才继续
+    let pref = null;
+    try{ pref = localStorage.getItem('fwc_bgm'); }catch(e){}
+    if(pref !== '0' && !bgmPlaying) setBgmPlaying(true);
+  };
+  document.addEventListener('click', handler);
+  document.addEventListener('touchend', handler);
+  document.addEventListener('keydown', handler);
+}
+
+MUSIC_BOX.addEventListener('click', (e)=>{
+  e.stopPropagation();
+  setBgmPlaying(!bgmPlaying);
+});
+
+BGM_AUDIO.addEventListener('timeupdate', updateLyric);
+BGM_AUDIO.addEventListener('ended', ()=>{
+  curLyricIdx = -2;
+  LYRIC_LAYER.classList.remove('show');
+});
+
+/* ============ 一次性迁移：压缩已上传的旧头像 + 池化去重 ============ */
+function migrateAvatars(){
+  try{
+    if(localStorage.getItem('fwc_avatar_migrated_v2') === '1') return;
+  }catch(e){ return; }
+  const keys = [];
+  for(let i=0;i<localStorage.length;i++){
+    const k = localStorage.key(i);
+    if(k && k.indexOf('avatar:') === 0) keys.push(k);
+  }
+  if(keys.length === 0){
+    try{ localStorage.setItem('fwc_avatar_migrated_v2','1'); }catch(e){}
+    return;
+  }
+  const SIZE = 256;
+  let processed = 0, savedBytes = 0, dedupCount = 0;
+  const finalize = ()=>{
+    // 迁移完清理一次池中孤儿（理论上没孤儿，保险起见）
+    const orphans = sweepAvatarPool();
+    try{ localStorage.setItem('fwc_avatar_migrated_v2','1'); }catch(e){}
+    console.log('[头像迁移] 处理 '+keys.length+' 张，去重 '+dedupCount+' 张，清理孤儿 '+orphans+' 个，节省 '+Math.round(savedBytes/1024)+' KB');
+  };
+  keys.forEach(key=>{
+    const raw = localStorage.getItem(key);
+    if(!raw || raw.indexOf('data:image/') !== 0){
+      processed++; if(processed === keys.length) finalize(); return;
+    }
+    const img = new Image();
+    img.onload = ()=>{
+      // 已经是 256×256 JPEG 且已池化的跳过
+      if(img.width === SIZE && img.height === SIZE && raw.indexOf('data:image/jpeg') === 0){
+        // 检查是否已池化
+        const fp = avatarFingerprint(raw);
+        if(localStorage.getItem('avatarPool:'+fp)){
+          try{ localStorage.setItem(key, 'pool:'+fp); }catch(e){}
+          savedBytes += raw.length - ('pool:'+fp).length;
+          dedupCount++;
+        }
+        processed++; if(processed === keys.length) finalize(); return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = SIZE; canvas.height = SIZE;
+      const ctx = canvas.getContext('2d');
+      const min = Math.min(img.width, img.height);
+      const sx = (img.width - min) / 2;
+      const sy = (img.height - min) / 2;
+      ctx.drawImage(img, sx, sy, min, min, 0, 0, SIZE, SIZE);
+      let dataUrl = null;
+      try{ dataUrl = canvas.toDataURL('image/jpeg', 0.85); }catch(e){ dataUrl = null; }
+      if(dataUrl){
+        const fp = avatarFingerprint(dataUrl);
+        const poolKey = 'avatarPool:'+fp;
+        // 池里没有才写入
+        if(!localStorage.getItem(poolKey)){
+          try{ localStorage.setItem(poolKey, dataUrl); }catch(e){}
+        }else{
+          dedupCount++;   // 池里已有，这次相当于复用
+        }
+        // 角色 key 改存短引用（无论新旧池条目）
+        try{
+          localStorage.setItem(key, 'pool:'+fp);
+          savedBytes += raw.length - ('pool:'+fp).length;
+        }catch(e){}
+      }
+      processed++; if(processed === keys.length) finalize();
+    };
+    img.onerror = ()=>{ processed++; if(processed === keys.length) finalize(); };
+    img.src = raw;
+  });
+}
+
+/* 启动 */
+init();
+migrateAvatars();
+
+/* 进入界面：自动开启主题曲（用户主动关过则不自动开启） */
+(function autoStartBgm(){
+  let pref = null;
+  try{ pref = localStorage.getItem('fwc_bgm'); }catch(e){}
+  if(pref === '0') return;
+  // 稍延迟，避开刚加载时的资源争用
+  setTimeout(()=>{ setBgmPlaying(true); }, 200);
+})();
+
+/* 手机端竖屏提示："仍要观看"按钮：点击后本会话内不再弹出 */
+(function(){
+  const tip = $('rotate-tip'), go = $('tip-go');
+  if(!tip || !go) return;
+  try{
+    if(sessionStorage.getItem('fwc_skipRotateTip') === '1'){
+      document.body.classList.add('keep-viewing');
+    }
+  }catch(e){}
+  go.addEventListener('click', ()=>{
+    document.body.classList.add('keep-viewing');
+    try{ sessionStorage.setItem('fwc_skipRotateTip','1'); }catch(e){}
+  });
+})();
+
+/* ESC 关闭 */
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"){
+    if($("sub-panel").classList.contains("show")) closeSubPanel();
+    else if($("modal-mask").classList.contains("show")) closeModal();
+    else if(currentRegion) goWorld();
+  }
+});
+</script>
+</body>
+</html>

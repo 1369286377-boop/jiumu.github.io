@@ -1,0 +1,43 @@
+# ===== 备份文件 =====
+*.bak
+*.bak_*
+*.bak_*
+
+# ===== 临时文件 =====
+.temp/
+*.tmp
+*.log
+
+# ===== 临时迁移工具（仅本地使用，不发布到线上） =====
+migrate.html
+diagnose.html
+启动本地预览.bat
+同步发布数据.bat
+sync_script.py
+瑰丽王国-头像数据.json
+latest.json
+操作手册.md
+*.bak_sync
+
+# ===== 操作系统生成 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
+
+# ===== 编辑器 / IDE =====
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ===== Node（预防性，本项目暂无） =====
+node_modules/
+package-lock.json
+
+# ===== 其他 =====
+*.psd
+*.mov
+*.zip
